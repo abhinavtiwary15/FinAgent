@@ -1,6 +1,6 @@
 ﻿import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
-const ReconciliationScene = lazy(() => import('./ReconciliationScene.jsx'));
+const FinancialLedgerScene = lazy(() => import('./FinancialLedgerScene.jsx'));
 
 class SceneBoundary extends Component {
   state = { failed: false };
@@ -49,34 +49,32 @@ export default function LedgerVisual({ motion, chapters }) {
   const showScene = useCallback(() => setReady(true), []);
 
   return (
-    <figure className="landing-visual">
+    <figure className="landing-visual landing-financial-visual">
       <div className="landing-art" ref={stage} onPointerMove={aim} onPointerLeave={() => {
         motion.current.pointerX = 0;
         motion.current.pointerY = 0;
         motion.current.redraw?.();
       }}>
-        <div className="landing-art-axis" aria-hidden="true" />
-        <div className="landing-art-caption"><span>Reconciliation study</span><span>PR / GSTR-2B</span></div>
+        <div className="landing-art-caption"><span>Invoice reconciliation</span><span>Synthetic entries</span></div>
         <div className="landing-art-viewport" data-live={live && ready}>
-          <img className="landing-art-fallback" src="/landing/reconciliation-study.webp"
-            alt="Exploded graphite and platinum instrument with layered ledger plates and champagne connections"
-            width="1536" height="1024" fetchPriority="high" />
+          <img className="landing-art-fallback" src="/landing/financial-ledger.webp"
+            alt="Purchase Register and GSTR-2B side by side, with the different amounts for invoice INV-102 marked in red"
+            width="523" height="339" fetchPriority="high" />
           {live && (
             <SceneBoundary onFailure={showFallback}>
               <Suspense fallback={null}>
-                <ReconciliationScene motion={motion} onReady={showScene} onLost={showFallback} />
+                <FinancialLedgerScene motion={motion} onReady={showScene} onLost={showFallback} />
               </Suspense>
             </SceneBoundary>
           )}
         </div>
-        <div className="landing-art-bottom">
-          <div className="landing-art-phases" aria-hidden="true">
+        <div className="landing-art-bottom" aria-hidden="true">
+          {live && ready ? <div className="landing-art-phases">
             {chapters.map(chapter => <span key={chapter.title}><strong>{chapter.title}</strong></span>)}
-          </div>
-          <span>Concept study</span>
+          </div> : <p>INV-102 · Amount mismatch</p>}
         </div>
       </div>
-      <figcaption className="landing-figure-caption">Purchase Register × GSTR-2B</figcaption>
+      <figcaption className="landing-figure-caption">Illustrative Purchase Register and GSTR-2B reconciliation</figcaption>
     </figure>
   );
 }

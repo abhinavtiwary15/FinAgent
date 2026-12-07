@@ -21,6 +21,9 @@ test('entry routing gives intake precedence and preserves staff hashes and landi
   assert.equal(parseEntryRoute('/sign-in', '').surface, 'staff');
   assert.equal(parseEntryRoute('/', '#overview').surface, 'landing');
   assert.equal(parseEntryRoute('/', '').surface, 'landing');
+  for (const id of ['workflow', 'product', 'agents', 'guide']) {
+    assert.deepEqual(parseEntryRoute('/' + id, ''), { surface: 'public', page: id });
+  }
   assert.deepEqual(parseEntryRoute('/docs', ''), { surface: 'documentation', guide: '' });
   assert.deepEqual(parseEntryRoute('/docs/agent-investigation', '#sign-off'),
     { surface: 'documentation', guide: 'agent-investigation' });
@@ -57,7 +60,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   app.get('/api/reconciliation', (_, res) => res.json({ source: 'demo', data: [], total: 0, limit: 25, offset: 0 }));
   app.use('/api', (_, res) => res.sendStatus(404));
   app.use(express.static(resolve('dist')));
-  app.get('/sign-in', (_, res) => res.sendFile(resolve('dist/index.html')));
+  app.get(['/sign-in', '/workflow', '/product', '/agents', '/guide'], (_, res) => res.sendFile(resolve('dist/index.html')));
   app.get(/^\/docs(?:\/[^/]+)?$/, (_, res) => res.sendFile(resolve('dist/index.html')));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -69,7 +72,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   const browser = await puppeteer.launch({
     executablePath: process.env.CHROME_PATH || (process.platform === 'win32'
       ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome'),
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--touch-events=disabled', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     headless: true,
   });
   t.after(() => browser.close());
@@ -88,7 +91,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
       await isolated.waitForSelector(selector);
       await isolated.waitForNetworkIdle();
       isolated.off('request', collect);
-      assert(!requests.some(path => /\/(LandingPage|ReconciliationScene)-/.test(path)));
+      assert(!requests.some(path => /\/(LandingPage|FinancialLedgerScene)-/.test(path)));
     }
   } finally {
     await isolated.close();
@@ -101,6 +104,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   const apiRequests = [];
   const intakeApiRequests = [];
   const bundles = [];
+  let holdDocumentation;
   await page.setRequestInterception(true);
   page.on('request', request => {
     const url = new URL(request.url());
@@ -110,6 +114,9 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
         if (new URL(page.url()).hash.startsWith('#/intake/')) intakeApiRequests.push(url.pathname);
       }
       if (url.pathname.startsWith('/assets/')) bundles.push(url.pathname);
+      if (holdDocumentation && /\/Documentation-.*\.js$/.test(url.pathname)) {
+        return holdDocumentation(request);
+      }
       return request.continue();
     }
     if (url.hostname === 'fonts.googleapis.com') {
@@ -145,7 +152,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
     'reduced motion should disable the sparkle trail');
   assert.deepEqual(apiRequests, []);
   assert(bundles.some(path => /\/LandingPage-/.test(path)));
-  assert(bundles.every(path => !/\/(StaffWorkspace|ClientIntake|ReconciliationScene)-/.test(path)));
+  assert(bundles.every(path => !/\/(StaffWorkspace|ClientIntake|FinancialLedgerScene)-/.test(path)));
   assert.equal(await page.$('.landing-art canvas'), null, 'reduced motion should not create a WebGL canvas');
   await page.waitForFunction(() => document.querySelector('.landing-art-fallback')?.naturalWidth > 0);
   const metadata = await page.evaluate(() => ({
@@ -172,12 +179,83 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
     },
     icon: brand.logo.favicon,
   });
-  for (const section of ['product', 'workflow', 'capabilities', 'guide']) {
-    await page.click(`#landing-navigation a[href="#${section}"]`);
-    await page.waitForFunction(id => location.hash === '#' + id && document.getElementById(id), {}, section);
+  assert.equal(await page.$eval('.landing-wordmark', link => link.getAttribute('aria-current')), 'page');
+  assert.equal(await page.$eval('main', main => main.innerText.includes('Start with a synthetic workspace')), false);
+  const publicHeadings = new Map();
+  for (const route of ['/workflow', '/product', '/agents', '/guide']) {
+    const firstBundle = bundles.length;
+    const previousDocument = await page.evaluate(() => performance.timeOrigin);
+    await page.click(`#landing-navigation a[href="${route}"]`);
+    await page.waitForSelector(`#landing-navigation a[href="${route}"][aria-current="page"]`);
+    assert.equal(await page.evaluate(() => performance.timeOrigin), previousDocument);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'public-main');
+    const title = await page.$eval('main h1', node => node.innerText.replace(/\s+/g, ' ').trim());
+    publicHeadings.set(route, title);
+    assert.equal(page.url(), origin + route);
+    await page.reload();
+    await heading(title);
+    await page.waitForSelector('.public-utilities a[href="/"]');
+    const appearance = () => page.evaluate(() => ({
+      theme: document.documentElement.dataset.theme,
+      text: getComputedStyle(document.querySelector('main')).color,
+      surface: getComputedStyle(document.querySelector('.public-page')).background,
+      mark: getComputedStyle(document.querySelector('.public-header .df-brand-geometry'), '::before').backgroundColor,
+    }));
+    const original = await appearance();
+    await page.click('.public-utilities button');
+    const updated = await appearance();
+    assert.notEqual(updated.theme, original.theme, route);
+    assert.notEqual(updated.text, original.text, route);
+    assert.notEqual(updated.surface, original.surface, route);
+    assert.equal(updated.mark, original.mark, route + ' keeps the public brand mark legible in both themes');
+    await page.reload();
+    await heading(title);
+    assert.deepEqual(await appearance(), updated);
+    if (route === '/product') {
+      await page.locator('::-p-aria([name="Invoice Case"][role="button"])').click();
+      await page.waitForFunction(() => {
+        const image = document.querySelector('#public-workspace-screen img');
+        return image?.src.endsWith('/product-invoice.webp') && image.complete && image.naturalWidth > 0;
+      });
+    }
+    if (route === '/agents') {
+      await page.locator('::-p-aria([name="Obtain CA approval"][role="button"])').click();
+      assert.match(await page.$eval('#public-evidence', section => section.innerText), /exact outreach and reminder/);
+    }
+    if (route === '/guide') {
+      await page.click('.public-faq summary');
+      assert.equal(await page.$eval('.public-faq details', details => details.open), true);
+    }
+    assert(bundles.slice(firstBundle).every(path => !/\/(StaffWorkspace|ClientIntake|FinancialLedgerScene)-/.test(path)));
   }
-  await page.click('#guide a[href="/docs"]');
+  assert.equal(new Set(publicHeadings.values()).size, publicHeadings.size);
+  t.diagnostic('All four marketing subpages persist the selected theme after refresh.');
+  await traverse('back', publicHeadings.get('/agents'));
+  await traverse('forward', publicHeadings.get('/guide'));
+  assert.equal(await page.$eval('footer a[href^="https://github.com/"]', link => link.getAttribute('href')), brand.repositoryUrl);
+  assert.ok(await page.$('footer a[href="/docs/security-limitations"]'));
+  const documentationRequest = new Promise(resolve => { holdDocumentation = resolve; });
+  const beforeDocumentation = await page.evaluate(() => performance.timeOrigin);
+  await page.evaluate(() => {
+    window.publicFallbackSeen = false;
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('.df-bootstrap') || !document.querySelector('main h1')) window.publicFallbackSeen = true;
+    });
+    observer.observe(document.getElementById('root'), { childList: true, subtree: true });
+  });
+  await page.click('#landing-navigation a[href="/docs"]');
+  const pendingDocumentation = await documentationRequest;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.$eval('main h1', node => node.innerText.replace(/\s+/g, ' ').trim()), publicHeadings.get('/guide'));
+  assert.equal(await page.$('.df-bootstrap'), null);
+  holdDocumentation = null;
+  await pendingDocumentation.continue();
   await heading('Documentation Centre.');
+  assert.deepEqual(await page.evaluate(() => [performance.timeOrigin, window.publicFallbackSeen]), [beforeDocumentation, false]);
+  t.diagnostic('Public navigation kept the outgoing page visible while the Documentation bundle was delayed.');
+  assert.ok(await page.$('#landing-navigation a[href="/docs"][aria-current="page"]'));
+  assert.equal(await page.$eval('footer a[href^="https://github.com/"]', link => link.getAttribute('href')),
+    'https://github.com/Kriti-here/FinAgent');
   assert.equal(await page.title(), 'Documentation Centre | FinAgent');
   await page.click('.docs-complete');
   await heading('Complete Documentation');
@@ -194,9 +272,22 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   await page.waitForFunction(() => document.activeElement.id === 'human-approval');
   await traverse('back', 'Agent Investigation');
   await traverse('back', 'Documentation Centre.');
-  await traverse('back', landingHeading);
-  await page.click('.landing-header .landing-wordmark');
-  await page.waitForFunction(() => location.pathname === '/' && !location.hash);
+  await traverse('back', publicHeadings.get('/guide'));
+  const homeDocument = await page.evaluate(() => performance.timeOrigin);
+  await page.click('.public-utilities a[href="/"]');
+  await heading(landingHeading);
+  assert.equal(page.url(), origin + '/');
+  assert.deepEqual(await page.evaluate(() => [performance.timeOrigin, window.scrollY]), [homeDocument, 0]);
+  await visit('/#guide');
+  await heading(landingHeading);
+  assert.equal(page.url(), origin + '/');
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+    page.click('.landing-header .landing-wordmark .df-brand-mark'),
+  ]);
+  await heading(landingHeading);
+  assert.equal(page.url(), origin + '/');
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
   const launch = await page.waitForSelector('a[href="/sign-in"]');
   assert.equal(await launch?.evaluate(link => link.textContent.trim()), 'Launch Workspace');
   await launch.click();
@@ -231,17 +322,48 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   await traverse('back', 'GST Reconciliation Console');
   await traverse('forward', 'GST Reconciliation Ledger');
 
+  const workspaceDocument = await page.evaluate(() => performance.timeOrigin);
+  await page.click('.df-topbar .df-brand');
+  await heading('GST Reconciliation Console');
+  assert.equal(await page.evaluate(() => performance.timeOrigin), workspaceDocument);
+
+  assert.deepEqual(await page.$$eval('.df-shell a[href="/"]', links => links
+    .filter(link => link.getClientRects().length)
+    .map(link => link.getAttribute('aria-label') || link.textContent.trim())), ['Back to Website']);
   await page.click('.df-command-trigger');
   await page.waitForSelector('.df-command[open] [role="combobox"]:focus');
   assert.equal(await page.$$eval('.df-command [role="option"]', items =>
     items.some(item => item.textContent.includes('Invoice Detail'))), false);
+  await page.type('.df-command [role="combobox"]', 'back to website');
+  assert.equal(await page.$$eval('.df-command [role="option"]', items =>
+    items.filter(item => item.textContent.includes('Back to Website')).length), 1);
   await page.keyboard.press('Escape');
   await page.waitForSelector('.df-command-trigger:focus');
-  await page.click('.df-toolbar-website');
+  await page.click('.df-dock-button[aria-label="Back to Website"]');
   await heading(landingHeading);
   assert.equal(await page.evaluate(() => Boolean(sessionStorage.getItem('decisionforge_session_token'))), true);
   await page.click('.landing-header a[href="/sign-in"]');
   await heading('GST Reconciliation Console');
+
+  await page.click('.df-command-trigger');
+  await page.waitForSelector('.df-command[open] [role="combobox"]:focus');
+  await page.type('.df-command [role="combobox"]', 'back to website');
+  await page.keyboard.press('Enter');
+  await heading(landingHeading);
+  await page.click('.landing-header a[href="/sign-in"]');
+  await heading('GST Reconciliation Console');
+
+  await page.setViewport({ width: 390, height: 844 });
+  assert.equal(await page.$$eval('.df-shell a[href="/"]', links =>
+    links.filter(link => link.getClientRects().length).length), 0);
+  await page.click('.df-mobile-trigger');
+  assert.deepEqual(await page.$$eval('#workspace-navigation[open] a[href="/"]', links =>
+    links.map(link => link.textContent.trim())), ['Back to Website']);
+  await page.click('#workspace-navigation[open] a[href="/"]');
+  await heading(landingHeading);
+  await page.click('.landing-header a[href="/sign-in"]');
+  await heading('GST Reconciliation Console');
+  await page.setViewport({ width: 1280, height: 900 });
 
   const intake = '/?client=fixture#/intake/' + intakeToken;
   const beforeIntakeBundles = bundles.length;
@@ -256,7 +378,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   await page.waitForFunction(() => document.body.innerText.includes('routing-fixture-receipt'));
   assert(intakeApiRequests.every(path => path.startsWith('/api/client-intake')), JSON.stringify(intakeApiRequests));
   assert.deepEqual(badIntakeHeaders, []);
-  assert(bundles.slice(beforeIntakeBundles).every(path => !/\/ReconciliationScene-/.test(path)), 'intake should not load the renderer');
+  assert(bundles.slice(beforeIntakeBundles).every(path => !/\/FinancialLedgerScene-/.test(path)), 'intake should not load the renderer');
 
   const beforeInvalid = apiRequests.length;
   await page.evaluate(() => { location.hash = '#/intake/too-short'; });
@@ -290,7 +412,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   await heading('Sign in to FinAgent');
   await signIn(token, 200);
   await heading('GST Reconciliation Ledger');
-  assert(bundles.slice(beforeStaffBundles).every(path => !/\/ReconciliationScene-/.test(path)), 'staff routes should not load the renderer');
+  assert(bundles.slice(beforeStaffBundles).every(path => !/\/FinancialLedgerScene-/.test(path)), 'staff routes should not load the renderer');
 
   allowStaff = false;
   await page.evaluate(() => { location.hash = '#/risk'; });
@@ -299,10 +421,17 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   assert.equal(new URL(page.url()).hash, '#/risk');
   assert.equal(await page.evaluate(() => sessionStorage.getItem('decisionforge_session_token')), null);
 
-  const beforeMobile = apiRequests.length;
+  const mobileNetwork = await page.createCDPSession();
+  await mobileNetwork.send('Network.enable');
+  const mobileApiRequests = [];
+  mobileNetwork.on('Network.requestWillBeSent', ({ loaderId, request }) => {
+    const url = new URL(request.url);
+    if (url.origin === origin && url.pathname.startsWith('/api/')) mobileApiRequests.push({ loaderId, path: url.pathname });
+  });
   await page.setViewport({ width: 390, height: 844 });
   await visit('/');
   await heading(landingHeading);
+  const { frameTree } = await mobileNetwork.send('Page.getFrameTree');
   const menu = await page.waitForSelector('button[aria-controls="landing-navigation"]', { visible: true });
   await menu.focus();
   await page.keyboard.press('Enter');
@@ -312,10 +441,13 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
     document.activeElement.getAttribute('aria-expanded') === 'false');
   await page.keyboard.press('Enter');
   await page.waitForSelector('#landing-navigation[data-open="true"]', { visible: true });
-  await page.click('#landing-navigation a[href="#workflow"]');
-  await page.waitForFunction(() => location.hash === '#workflow' && !document.querySelector('#landing-navigation').offsetWidth);
+  await page.click('#landing-navigation a[href="/workflow"]');
+  await heading(publicHeadings.get('/workflow'));
+  assert.equal(page.url(), origin + '/workflow');
+  await page.waitForFunction(() => !document.querySelector('#landing-navigation').offsetWidth);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  assert.equal(apiRequests.length, beforeMobile);
+  assert.deepEqual(mobileApiRequests.filter(request => request.loaderId === frameTree.frame.loaderId), []);
+  await mobileNetwork.detach();
 
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   await page.setViewport({ width: 1280, height: 900 });
@@ -342,4 +474,70 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
       .some((value, index) => index % 4 === 3 && value > 0);
   });
   assert.equal(mouseTrail, true, 'normal mouse movement should produce visible particles');
+
+  await page.waitForSelector('.landing-art-viewport[data-live="true"] canvas');
+  const scene = await page.waitForSelector('.landing-art-viewport');
+  const earlyRendering = await page.evaluate(async () => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    let draws = 0;
+    const context = WebGL2RenderingContext.prototype;
+    const drawElements = context.drawElements;
+    context.drawElements = function (...args) {
+      if (this.canvas.closest('.landing-scene-canvas')) draws++;
+      return drawElements.apply(this, args);
+    };
+    try {
+      await new Promise(resolve => setTimeout(resolve, 180));
+      const idleDraws = draws;
+      draws = 0;
+      window.scrollTo({ top: 8, behavior: 'instant' });
+      await frame();
+      await frame();
+      await frame();
+      return { idleDraws, draws, phase: document.querySelector('.landing-story').dataset.phase };
+    } finally {
+      context.drawElements = drawElements;
+    }
+  });
+  assert.ok(earlyRendering.idleDraws > 0, 'the visible hero animates while idle');
+  assert.ok(earlyRendering.draws > 0, 'the 3D ledger redraws before the first chapter enters');
+  assert.equal(earlyRendering.phase, '0');
+  const frames = [];
+  for (let stage = 0; stage < 4; stage += 1) {
+    await page.evaluate(index => document.querySelector(`[data-chapter="${index}"]`)
+      .scrollIntoView({ block: 'center', behavior: 'instant' }), stage);
+    await page.waitForSelector(`.landing-story[data-phase="${stage}"]`);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    frames.push(Buffer.from(await scene.screenshot()).toString('base64'));
+  }
+  assert.equal(new Set(frames).size, 4, 'all four scroll stages render distinct frames');
+  t.diagnostic('The ledger drew while idle and within three animation frames of an 8px scroll. All four stages rendered.');
+  await page.evaluate(() => document.querySelector('.landing-scene-canvas canvas')
+    .dispatchEvent(new Event('webglcontextlost', { cancelable: true })));
+  await page.waitForSelector('.landing-art-viewport[data-live="false"]');
+  assert.equal(await page.$eval('.landing-art-fallback', image => image.complete && image.naturalWidth > 0), true);
+
+  const observeHero = await page.evaluateOnNewDocument(() => {
+    const observer = new MutationObserver(() => {
+      const hero = document.querySelector('[data-enter]');
+      if (hero?.style.opacity && Number(hero.style.opacity) < 1) {
+        document.documentElement.dataset.testHeroEntered = 'true';
+        observer.disconnect();
+      }
+    });
+    observer.observe(document, { attributes: true, attributeFilter: ['style'], subtree: true });
+  });
+  await page.evaluate(() => window.scrollTo({ top: 700, behavior: 'instant' }));
+  assert.ok(await page.evaluate(() => window.scrollY > 0));
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+    page.click('.landing-header .landing-wordmark span:last-child'),
+  ]);
+  await heading(landingHeading);
+  assert.equal(page.url(), origin + '/');
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  await page.waitForSelector('html[data-test-hero-entered="true"]');
+  await page.removeScriptToEvaluateOnNewDocument(observeHero.identifier);
 });

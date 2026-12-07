@@ -436,10 +436,40 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
   }
   await page.keyboard.press('Enter');
   await page.waitForSelector('#workspace-navigation[open]');
-  await button('Run Mismatch Review');
+  assert.equal(await page.$$eval('#workspace-navigation[open] button', buttons =>
+    buttons.filter(item => item.textContent.trim() === 'Mismatch Review').length), 1);
+  await button('Mismatch Review');
   await page.waitForFunction(() => location.hash === '#/mismatch');
   await page.waitForFunction(selector => document.activeElement.matches(selector), {}, menuSelector);
   console.log('Chrome drawer and focus restoration verified at tablet and mobile widths.');
+  const { workspaceRoutes } = await import('../../src/routes.mjs');
+  for (const width of [320, 360, 390, 414, 768]) {
+    await page.setViewport({ width, height: 844 });
+    for (const { id: route, label } of workspaceRoutes) {
+      const hash = '#/' + route + (route === 'invoice' ? '/' + id : '');
+      await page.evaluate(value => { location.hash = value; }, hash);
+      await page.waitForFunction(title => document.querySelector('.df-current-page')?.textContent === title, {}, label);
+      const layoutIssues = await page.$eval('.df-topbar', toolbar => {
+        const bounds = selector => toolbar.querySelector(selector).getBoundingClientRect();
+        const controls = bounds('.df-topbar-controls');
+        const brand = bounds('.df-brand');
+        const actions = bounds('.df-topbar-actions');
+        const context = bounds('.df-topbar-context');
+        const preparer = bounds('.df-preparer');
+        const hasBorder = selector => getComputedStyle(toolbar.querySelector(selector)).borderBlockEndWidth === '1px';
+        return [
+          ...(controls.left !== 0 || controls.right !== document.documentElement.clientWidth ||
+            !hasBorder('.df-topbar-controls') || hasBorder('.df-topbar-inner') ? ['divider'] : []),
+          ...(brand.right > actions.left || actions.right > controls.right ||
+            Math.abs(brand.top + brand.bottom - actions.top - actions.bottom) > 1 ? ['controls'] : []),
+          ...(context.right > preparer.left || context.top <= controls.bottom ||
+            preparer.top <= controls.bottom || preparer.right > controls.right ? ['details'] : []),
+          ...(document.documentElement.scrollWidth > document.documentElement.clientWidth ? ['overflow'] : []),
+        ];
+      });
+      assert.deepEqual(layoutIssues, [], width + 'px ' + label);
+    }
+  }
   await page.setViewport({ width: 390, height: 844 });
   for (const route of ['dashboard', 'close', 'quarantine', 'risk', 'ledger', 'mismatch', 'vendor', 'upload', 'reports', 'invoice/' + id]) {
     await page.evaluate(r => { location.hash = '#/' + r; }, route);

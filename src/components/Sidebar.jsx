@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, BookOpen, Building2, ChevronRight, ClipboardList, Files, Globe,
-  Landmark, ListChecks, X,
+  ArrowLeft, BookOpen, Building2, ChevronRight, ClipboardList, Files, Globe,
+  Landmark, X,
 } from 'lucide-react';
 import { documentationPath, workspaceRoutes } from '../routes.mjs';
 
@@ -27,15 +27,8 @@ function Destinations({ group, currentPage, canOpenInvoice, onNavigate }) {
   })}</ul>;
 }
 
-function ReviewAction({ onNavigate }) {
-  return <button type="button" className="df-sidebar-action" onClick={() => onNavigate('mismatch')}>
-    Run Mismatch Review <ArrowRight size={16} aria-hidden="true" />
-  </button>;
-}
-
 export function WorkspaceDrawerLinks(props) {
   return <nav className="df-sidebar" aria-label="Workspace">
-    <ReviewAction onNavigate={props.onNavigate} />
     {groups.map(group => <div className="df-sidebar-group" key={group.id}>
       <h3 className="df-caption">{group.label}</h3>
       <Destinations group={group.id} {...props} />
@@ -88,11 +81,6 @@ export default function Sidebar(props) {
           <span className="df-dock-tooltip" aria-hidden="true" data-shown={intent === id && open !== id}>{label}</span>
         </div>)}
       </div>
-      <div className="df-dock-control df-dock-review">
-        <button type="button" className="df-dock-button" aria-label="Run Mismatch Review"
-          onClick={() => { setOpen(null); props.onNavigate('mismatch'); }}><ListChecks size={21} strokeWidth={1.65} aria-hidden="true" /></button>
-        <span className="df-dock-tooltip" aria-hidden="true">Run Mismatch Review</span>
-      </div>
       <div className="df-dock-footer">
         <div className="df-dock-control"><a className="df-dock-button" href={documentationPath()} aria-label="Help & Documentation">
           <BookOpen size={20} strokeWidth={1.65} aria-hidden="true" /></a>
@@ -108,7 +96,6 @@ export default function Sidebar(props) {
           <button type="button" className="df-icon-button" aria-label="Collapse navigation panel" onClick={collapse}><X size={18} aria-hidden="true" /></button>
         </header>
         <Destinations group={group.id} {...props} />
-        {group.id === 'review' && <ReviewAction onNavigate={props.onNavigate} />}
       </section>}
     </div>
   </nav>;

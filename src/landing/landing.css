@@ -123,7 +123,8 @@
 .landing-art-phases strong { font-weight: 500; color: var(--landing-number); }
 .landing-story[data-phase="0"] .landing-art-phases span:nth-child(1) strong,
 .landing-story[data-phase="1"] .landing-art-phases span:nth-child(2) strong,
-.landing-story[data-phase="2"] .landing-art-phases span:nth-child(3) strong { color: var(--color-champagne-light); }
+.landing-story[data-phase="2"] .landing-art-phases span:nth-child(3) strong,
+.landing-story[data-phase="3"] .landing-art-phases span:nth-child(4) strong { color: var(--color-champagne-light); }
 .landing-figure-caption { margin: .6rem 10% 0; color: var(--landing-number); font: .65rem/1.5 var(--font-mono); text-align: right; }
 
 .landing-chapters { padding-block: 3.5rem 8rem; }
@@ -381,4 +382,34 @@
 }
 @media (pointer: coarse) {
   .landing-champagne-trail { display: none; }
+}
+
+.landing-route-grid {
+  display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: center;
+  gap: clamp(1.7rem, 5vw, 6rem); margin-top: clamp(2rem, 5vw, 4.5rem);
+}
+.landing-workspace-preview img {
+  display: block; width: 100%; height: auto; border: 1px solid #8c8067;
+  box-shadow: 0 1.1rem 2.5rem #1013108c;
+}
+.landing-workspace-preview figcaption {
+  margin-top: .75rem; color: var(--landing-muted); font: .8rem/1.5 var(--font-mono);
+}
+.landing-route-links { display: grid; gap: clamp(1.5rem, 4vw, 3rem); }
+.landing-route-links article { position: relative; padding-top: 1.15rem; border-top: 1px solid #737764; }
+.landing-route-links .landing-anchor { inset: 14% 1rem auto auto; }
+.landing-route-links h3 { font: 500 clamp(1.65rem, 3.3vw, 2.65rem)/1.05 var(--font-display); }
+.landing-route-links p { margin: .65rem 0 .65rem; max-width: 34ch; color: var(--landing-muted); line-height: 1.6; }
+.landing-chapter-copy .landing-text-link { margin-top: 1rem; }
+.landing-financial-visual .landing-art-fallback {
+  inset: 14% 10%; width: 80%; height: 72%; opacity: 1; mask-image: none;
+  filter: drop-shadow(0 .8rem .65rem #12171475);
+}
+.landing-financial-visual .landing-figure-caption { text-align: left; }
+
+@media (max-width: 48rem) {
+  .landing-route-grid { grid-template-columns: minmax(0, 1fr); }
+  .landing-financial-visual .landing-art-fallback { inset-inline: 3%; width: 94%; }
+  .landing-financial-visual .landing-art-bottom { inset-block-end: 0; }
+  .landing-financial-visual .landing-figure-caption { margin-top: .9rem; }
 }

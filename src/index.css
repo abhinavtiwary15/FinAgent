@@ -326,12 +326,6 @@ nav :where(button, a):focus-visible {
 .df-skip-link { color: var(--color-ink); position: fixed; z-index: 30; inset: .6rem auto auto .6rem; padding: .65rem 1rem; background: var(--color-paper); transform: translateY(-150%); }
 .df-skip-link:focus { transform: none; }
 .df-sidebar { padding: 1.4rem 1rem; color: var(--df-rail-text); }
-.df-sidebar-action {
-  display: flex; align-items: center; justify-content: space-between; gap: .45rem;
-  width: 100%; min-height: 2.75rem; padding: .55rem .65rem;
-  border: 1px solid #8A8E75; background: #303B33; color: var(--color-ivory); font-size: .875rem; font-weight: 600; text-align: start;
-}
-.df-sidebar-action svg { flex: none; color: var(--df-focus-dark); }
 .df-sidebar-group { margin-block-start: 1.35rem; }
 .df-sidebar-group .df-caption { margin: 0 .65rem .35rem; color: #ACB5A7; }
 .df-nav-item {
@@ -339,7 +333,7 @@ nav :where(button, a):focus-visible {
   padding: .4rem .6rem; border-inline-start: 2px solid transparent; font-size: .875rem; line-height: 1.25;
 }
 .df-nav-item svg { flex: none; }
-.df-nav-item:hover:not(:disabled), .df-sidebar-action:hover { background: var(--df-rail-hover); }
+.df-nav-item:hover:not(:disabled) { background: var(--df-rail-hover); }
 .df-nav-item[aria-current="page"] { background: var(--df-rail-current); border-inline-start-color: var(--df-focus-dark); color: var(--color-paper); font-weight: 600; }
 .df-nav-item:disabled { opacity: .55; cursor: not-allowed; }
 .df-mobile-trigger { display: none; }
@@ -402,13 +396,6 @@ nav :where(button, a):focus-visible {
   .df-mobile-trigger { display: inline-flex; }
 }
 @media (max-width: 47.999rem) {
-  .df-shell { --df-topbar: 6rem; }
-  .df-topbar-inner { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .45rem; padding-block: .4rem .55rem; }
-  .df-topbar-context { grid-row: 2; grid-column: 1; gap: .35rem; border-inline-start: 0; border-top: 1px solid #404A41; padding: .45rem 0 0; }
-  .df-current-page { white-space: normal; line-height: 1.25; overflow-wrap: anywhere; }
-  .df-preparer { grid-row: 2; grid-column: 2; justify-items: end; margin-inline-end: 0; border-top: 1px solid #404A41; padding-top: .25rem; }
-  .df-preparer-name { max-width: 8rem; font-size: .75rem; }
-  .df-topbar-actions { gap: 0; }
   .df-brand { font-size: 1.15rem; gap: .45rem; }
   .df-brand-mark { width: 1.875rem; height: 1.875rem; }
   .df-signin { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }

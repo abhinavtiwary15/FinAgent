@@ -4,10 +4,12 @@
 .df-shell .df-desktop-rail { overflow: visible; background: var(--df-shell-surface); }
 .df-topbar .df-brand-mark { background: var(--df-shell-ink); }
 .df-topbar .df-brand-mark::before { background: var(--df-inverse); }
-.df-topbar :is(.df-brand, .df-toolbar-website, .df-toolbar-help):focus-visible { outline-color: var(--df-focus-dark); }
+.df-topbar :is(.df-brand, .df-toolbar-help):focus-visible { outline-color: var(--df-focus-dark); }
+.df-topbar-controls, .df-topbar-details { display: contents; }
+.df-topbar-context { grid-column: 2; grid-row: 1; }
+.df-preparer { grid-column: 3; grid-row: 1; }
+.df-topbar-actions { grid-column: 4; grid-row: 1; }
 .df-topbar-actions .df-icon-button { min-width: 2.5rem; min-height: 2.5rem; }
-.df-toolbar-website { display: inline-flex; align-items: center; gap: .32rem; font-size: .78rem; font-weight: 700; white-space: nowrap; min-height: 2.5rem; padding: 0 .55rem; }
-.df-toolbar-website:hover { text-decoration: underline; text-underline-offset: .25em; }
 .df-command-trigger { font-weight: 700; border-color: #546056; color: #F1EEE7; padding: 0 .5rem; margin-inline: .25rem; }
 .df-command-trigger kbd, .df-command kbd { display: inline-flex; align-items: center; justify-content: center; font: 500 .64rem/1 var(--font-mono); border: 1px solid #68766A; padding: .22rem .3rem; white-space: nowrap; }
 .df-command-trigger span { font-size: .75rem; }
@@ -26,7 +28,6 @@
 .df-dock-button[data-current="true"] { color: var(--df-focus-dark); background: var(--df-rail-current); }
 .df-dock-button[data-current="true"]::before { transform: scaleY(1); }
 .df-dock .df-dock-button:focus-visible { outline-color: var(--df-focus-dark); outline-offset: 0; }
-.df-dock-review { border-top: 1px solid #475449; padding-top: .45rem; }
 .df-dock-tooltip {
   display: none; pointer-events: none; white-space: nowrap; position: absolute; z-index: 2;
   inset: 50% auto auto calc(100% + .62rem); transform: translateY(-50%);
@@ -46,7 +47,6 @@
 .df-dock-panel-content .df-nav-item { min-height: 2.65rem; justify-content: space-between; font-size: .84rem; }
 .df-dock-panel-content .df-nav-item:hover:not(:disabled) { background: var(--df-hover); }
 .df-dock-panel-content .df-nav-item[aria-current="page"] { color: var(--color-ink); background: var(--color-action-wash); border-inline-start-color: var(--color-champagne); }
-.df-dock-panel-content .df-sidebar-action { margin-top: .75rem; }
 .df-drawer { background: var(--df-shell-ink); color: var(--df-inverse); }
 .df-drawer-header .df-section-heading { color: var(--df-inverse); }
 .df-drawer .df-nav-item[aria-current="page"] { color: var(--df-inverse); }
@@ -97,14 +97,27 @@
 }
 @media (max-width: 63.999rem) {
   .df-shell .df-shell-layout { grid-template-columns: minmax(0, 1fr); }
-  .df-toolbar-website { display: none; }
+  .df-shell { --df-topbar: var(--df-toolbar-height, 6rem); }
+  .df-topbar-inner { display: block; min-height: 0; padding: 0; border: 0; }
+  .df-topbar-controls {
+    display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+    padding: .35rem .75rem; border-block-end: 1px solid #404A41;
+  }
+  .df-topbar-details {
+    display: grid; grid-template-columns: minmax(0, 1fr) fit-content(38%);
+    align-items: center; gap: .65rem; padding: .5rem .75rem;
+  }
+  .df-topbar .df-brand { min-width: 0; gap: .45rem; font-size: 1.01rem; overflow-wrap: anywhere; }
+  .df-topbar .df-brand-mark { width: 1.875rem; height: 1.875rem; }
+  .df-topbar-context, .df-preparer, .df-topbar-actions { grid-area: auto; }
+  .df-topbar-context { flex-wrap: wrap; gap: .25rem .45rem; border: 0; padding: 0; }
+  .df-preparer { justify-items: end; max-width: 8rem; text-align: end; }
+  .df-current-page, .df-preparer-name { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+  .df-preparer-name { font-size: .75rem; }
 }
-@media (max-width: 47.999rem) {
-  .df-shell .df-topbar-inner { grid-template-columns: minmax(0, 1fr) auto; padding-inline: .75rem; }
-  .df-topbar .df-brand { min-width: 0; font-size: 1.01rem; }
-  .df-topbar .df-brand span:last-child { overflow: hidden; text-overflow: ellipsis; }
-  .df-topbar .df-preparer { max-width: none; }
-  .df-topbar-actions .df-icon-button { min-width: 2.25rem; min-height: 2.6rem; }
+@media (width < 48rem) {
+  .df-topbar-actions { flex: none; gap: 0; }
+  .df-topbar-actions .df-icon-button { min-width: 2.25rem; min-height: 2.75rem; }
   .df-topbar .df-toolbar-help, .df-command-trigger span { display: none; }
   .df-command-trigger { padding: 0; margin: 0; border-color: transparent; }
 }

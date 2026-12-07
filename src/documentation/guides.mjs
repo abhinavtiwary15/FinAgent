@@ -35,7 +35,7 @@ export const guides = [
     sections: [
       { id: 'navigation-dock', title: 'Contextual navigation dock', paragraphs: [
         'On desktop, open a category to reveal its destinations. The champagne indicator identifies the active category. The current page is marked in the open panel. Choose the category again, use the panel’s close button, or press Escape from the dock to collapse it.',
-        'On smaller screens, open the Workspace navigation drawer from the toolbar. Escape closes the drawer and returns focus to its opener. Use Run Mismatch Review to go directly to the review screen.',
+        'On smaller screens, open the Workspace navigation drawer from the toolbar. Escape closes the drawer and returns focus to its opener. Select Mismatch Review under Reconciliation to open the review screen.',
       ] },
       { id: 'command-palette', title: 'Search and keyboard shortcuts', paragraphs: [
         'Open the command palette with Search in the toolbar, Ctrl + K on Windows or Linux, or Cmd + K on macOS. Search workspace destinations, guide content, Settings, theme and website actions. Use Up or Down to select, Enter to open, and Escape to close and restore focus.',
