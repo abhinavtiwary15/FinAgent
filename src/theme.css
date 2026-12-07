@@ -25,7 +25,7 @@
   --df-evidence-line: #8A9D8A;
 }
 
-html[data-theme="dark"] :is(.df-shell, .df-signin, .df-docs, .df-bootstrap) {
+html[data-theme="dark"] :is(.df-shell, .df-signin, .df-docs, .df-bootstrap, .public-page) {
   color-scheme: dark;
   --color-ink: #F1EEE7;
   --color-paper: #191D1A;

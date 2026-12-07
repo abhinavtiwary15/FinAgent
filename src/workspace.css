@@ -18,7 +18,6 @@
 .df-shell .df-sidebar { padding-inline: .75rem; }
 .df-shell .df-sidebar-group { margin-top: 1.15rem; }
 .df-shell .df-nav-item { min-height: 2.4rem; font-size: .775rem; }
-.df-shell .df-sidebar-action { min-height: 2.45rem; font-size: .77rem; }
 .df-shell .df-workspace-content { background: var(--ws-canvas); --df-gutter: clamp(1rem, 2.4vw, 2.35rem); }
 .df-shell .df-workspace-content > * { max-inline-size: 100rem; margin-inline: auto; }
 .df-workspace-content > [aria-label="Open demo banner"] {
@@ -195,7 +194,6 @@
   .ws-overview-grid, .ws-case-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 43rem) {
-  .df-shell { --df-topbar: 5.35rem; }
   .ws-page { gap: .85rem; }
   .ws-overview-score { grid-template-columns: minmax(0,1fr); }
   .ws-overnumbers { grid-column: 1; border-top: 1px solid #475347; }

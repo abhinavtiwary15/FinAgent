@@ -12,6 +12,8 @@ export default function AppShell({ currentPage, canOpenInvoice, onNavigate, sign
   const { source, sourceError, profile, session } = useAppData();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const shell = useRef(null);
+  const toolbar = useRef(null);
   const drawer = useRef(null);
   const menuTrigger = useRef(null);
   const desktopNavigation = useRef(null);
@@ -19,6 +21,14 @@ export default function AppShell({ currentPage, canOpenInvoice, onNavigate, sign
   const commandInvoker = useRef(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [theme, toggleTheme] = useTheme();
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      shell.current?.style.setProperty('--df-toolbar-height', entry.borderBoxSize[0].blockSize + 'px');
+    });
+    observer.observe(toolbar.current, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, []);
 
   const openCommands = useCallback(() => {
     if (document.querySelector('dialog[open]')) return;
@@ -85,12 +95,12 @@ export default function AppShell({ currentPage, canOpenInvoice, onNavigate, sign
   const sidebar = { currentPage, canOpenInvoice, onNavigate };
 
   return (
-    <div className="df-shell">
+    <div className="df-shell" ref={shell}>
       <a className="df-skip-link" href="#workspace-content" onClick={event => {
         event.preventDefault();
         document.getElementById('workspace-content')?.focus();
       }}>Skip to content</a>
-      <AppTopNav currentPage={currentPage} pageTitle={workspacePageTitle(currentPage)} source={source} sourceError={sourceError} profile={profile}
+      <AppTopNav toolbarRef={toolbar} currentPage={currentPage} pageTitle={workspacePageTitle(currentPage)} source={source} sourceError={sourceError} profile={profile}
         drawerOpen={drawerOpen} menuTrigger={menuTrigger} onOpenDrawer={openDrawer}
         commandTrigger={commandTrigger} onOpenCommands={openCommands}
         onOpenSettings={() => setSettingsOpen(true)} onSignOut={session.mode === 'open' ? undefined : signOut} />

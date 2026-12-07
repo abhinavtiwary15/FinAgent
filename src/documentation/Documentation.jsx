@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Copy, Search, X } from 'lucide-react';
 import { brand } from '../brand.mjs';
 import { documentationPath } from '../routes.mjs';
-import BrandMark from '../components/BrandMark.jsx';
-import ThemeButton from '../components/ThemeButton.jsx';
+import { PublicFooter, PublicNav, PublicUtilities } from '../landing/PublicChrome.jsx';
 import { guides, searchGuides } from './guides.mjs';
 import './documentation.css';
 
@@ -136,29 +135,20 @@ export default function Documentation({ current, hash }) {
     if (!hash) return;
     const element = document.getElementById(hash.slice(1));
     if (element) {
-      element.scrollIntoView();
+      element.scrollIntoView({ behavior: 'instant' });
       element.focus({ preventScroll: true });
     }
   }, [current, hash]);
 
   return <div className="df-docs">
     <a className="df-skip-link" href="#documentation-content">Skip to documentation</a>
-    <header className="docs-topbar">
-      <a href="/" className="df-brand"><BrandMark shortName={brand.shortName} /><span>{brand.name}</span></a>
-      <nav aria-label="Documentation toolbar">
-        <a href="/" className="docs-back"><ArrowLeft size={15} aria-hidden="true" /> Back to Website</a>
-        <ThemeButton />
-        <a href="/sign-in" className="df-button df-button-primary docs-launch">Launch Workspace <ArrowUpRight size={16} aria-hidden="true" /></a>
-      </nav>
-    </header>
+    <PublicNav current="docs" />
+    <PublicUtilities />
     <main id="documentation-content" tabIndex={-1}>
       {!current ? <DocsHome /> : complete || guide ? <GuideView current={current} guide={guide} complete={complete} />
         : <section className="docs-home"><h1>Guide unavailable</h1><p>Choose a guide from the Documentation Centre.</p>
           <a className="docs-text-link" href={documentationPath()}>All guides <ArrowRight size={16} aria-hidden="true" /></a></section>}
     </main>
-    <footer className="docs-footer">
-      <a href={documentationPath()}>Documentation</a>
-      <a href="https://github.com/Kriti-here/FinAgent">GitHub repository <ArrowUpRight size={15} aria-hidden="true" /></a>
-    </footer>
+    <PublicFooter current="docs" guide={current} repositoryUrl="https://github.com/Kriti-here/FinAgent" />
   </div>;
 }

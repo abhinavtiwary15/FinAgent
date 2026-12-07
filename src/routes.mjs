@@ -13,6 +13,13 @@ export const workspaceRoutes = [
 ];
 const screens = new Set(workspaceRoutes.filter(route => route.id !== 'invoice').map(route => route.id));
 
+export const publicRoutes = [
+  { id: 'workflow', label: 'Workflow', path: '/workflow' },
+  { id: 'product', label: 'Product', path: '/product' },
+  { id: 'agents', label: 'Agents', path: '/agents' },
+  { id: 'guide', label: 'Guide', path: '/guide' },
+];
+
 /** @param {string} [guide] */
 export function documentationPath(guide) {
   return guide ? '/docs/' + guide : '/docs';
@@ -28,6 +35,9 @@ export function parseEntryRoute(pathname, hash) {
 
   const documentation = /^\/docs(?:\/([a-z0-9-]+))?\/?$/.exec(pathname);
   if (documentation) return { surface: 'documentation', guide: documentation[1] || '' };
+  const publicPath = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  const publicPage = publicRoutes.find(route => route.path === publicPath);
+  if (publicPage) return { surface: 'public', page: publicPage.id };
 
   const legacyStaffPrefix = hash.startsWith('#') ? hash.slice(1).split('/')[0] : '';
   if (pathname !== '/' || hash.startsWith('#/') ||
