@@ -14,9 +14,9 @@ export default [
     rules: { 'no-unused-vars': 'off' },
   },
   { files: ['server/ingest/parseFile.js', 'server/services/import-service.js'], rules: { 'no-control-regex': 'off' } },
-  { files: ['pipeline/test_gstin_injection.js'], rules: { 'no-useless-assignment': 'off', 'no-empty': ['error', { allowEmptyCatch: true }] } },
+  { files: ['tests/ingest/gstin-injection.test.js'], rules: { 'no-useless-assignment': 'off', 'no-empty': ['error', { allowEmptyCatch: true }] } },
   {
-    files: ['**/*.cjs', 'server/**/*.js', 'api/**/*.js', 'pipeline/**/*.js', 'scripts/**/*.js', 'server.js', 'postcss.config.js'],
+    files: ['**/*.cjs', 'server/**/*.js', 'api/**/*.js', 'pipeline/**/*.js', 'scripts/**/*.js', 'tests/**/*.js', 'server.js', 'postcss.config.js'],
     languageOptions: { sourceType: 'commonjs' },
   },
 ];

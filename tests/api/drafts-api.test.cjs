@@ -1,4 +1,4 @@
-const { token, user, authenticated, demoClients } = require('./access-fixtures.cjs');
+const { token, user, authenticated, demoClients } = require('../access-fixtures.cjs');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const test = require('node:test');
@@ -27,7 +27,7 @@ test('D02 draft lookup verifies changed and deleted records before consulting ca
       finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ text: '{{finding}}\n{{next_step}}' }) }] },
     }] }));
   });
-  const app = require('../api/index.js');
+  const app = require('../../api/index.js');
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port + '/api';

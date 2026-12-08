@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { ingestPurchaseRegisterJs } = require('../server/ingest/parseFile');
+const { ingestPurchaseRegisterJs } = require('../../server/ingest/parseFile');
 
 test('C03 preserves valid quoted content and rejects malformed date and decimal values', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'df-csv-'));

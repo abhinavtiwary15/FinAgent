@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { scorePilot } = require('../scripts/pilot-scorecard.cjs');
+const { scorePilot } = require('../../scripts/pilot-scorecard.cjs');
 
 const reference = {
   reviewer: 'reviewer-a', outcome: 'closed', sourceEvidence: ['corrected-row', 'signature'],
@@ -24,7 +24,7 @@ test('scorecard CLI reports paired timings on passing cases and preserves incomp
     { id: 'corrected', reference, manual, agent },
     { id: 'incomplete', reference, manual },
   ] }));
-  const result = spawnSync(process.execPath, [path.join(__dirname, '../scripts/pilot-scorecard.cjs'), input],
+  const result = spawnSync(process.execPath, [path.join(__dirname, '../../scripts/pilot-scorecard.cjs'), input],
     { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const score = JSON.parse(result.stdout);

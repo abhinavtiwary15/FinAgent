@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 
 test('G06 source metadata and design tokens match shipped assets', async () => {
-  const { brand } = await import('../src/brand.mjs');
+  const { brand } = await import('../../src/brand.mjs');
   assert.equal(brand.name, 'FinAgent');
   assert.ok(brand.description.trim());
   assert.equal(brand.browserTitle.includes(brand.name), true);

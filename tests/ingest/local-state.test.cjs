@@ -4,8 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
-const { backupLocalState, restoreLocalState } = require('../scripts/local-state.cjs');
-const { openImportStore } = require('../server/stores/import-store');
+const { backupLocalState, restoreLocalState } = require('../../scripts/local-state.cjs');
+const { openImportStore } = require('../../server/stores/import-store');
 
 test('local recovery preserves WAL evidence, verifies copies, and prevents replay of old approvals and links', async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'df-restore-drill-'));

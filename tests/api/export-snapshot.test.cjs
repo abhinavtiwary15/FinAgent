@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const test = require('node:test');
 const { BigQuery } = require('@google-cloud/bigquery');
-const { token, user, authenticated, demoClients } = require('./access-fixtures.cjs');
+const { token, user, authenticated, demoClients } = require('../access-fixtures.cjs');
 
 test('N05 export uses one query snapshot with time and a verified total', async t => {
   process.env.ACCESS_USERS_JSON = JSON.stringify([user(token, 'snapshot', [demoClients[0]])]);
@@ -16,7 +16,7 @@ test('N05 export uses one query snapshot with time and a verified total', async 
     assert.equal(params.search, 'inv');
     return [[{ snapshot_at: { value: at }, rows: [{ reconciliation_id: 'source-1' }, { reconciliation_id: 'source-2' }] }]];
   });
-  const server = require('../server/app').createApp().listen(0, '127.0.0.1');
+  const server = require('../../server/app').createApp().listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const result = await fetch('http://127.0.0.1:' + server.address().port + '/api/exports?type=ledger&search=inv', authenticated());
@@ -32,7 +32,7 @@ test('N08 authenticates anonymous demo posts before read-only rejection', async 
   process.env.ACCESS_USERS_JSON = JSON.stringify([user(token, 'snapshot', [demoClients[0]])]);
   process.env.DEMO_MODE = 'true';
   process.env.VERCEL = '1';
-  const server = require('../server/app').createApp().listen(0, '127.0.0.1');
+  const server = require('../../server/app').createApp().listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port + '/api/clients';

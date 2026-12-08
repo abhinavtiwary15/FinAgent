@@ -5,9 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const { token, user, authenticated, demoClients } = require('./access-fixtures.cjs');
-const { createApp } = require('../server/app');
-const { OPEN_DEMO_BANNER, OPEN_DEMO_CLIENTS } = require('../server/config/open-demo');
+const { token, user, authenticated, demoClients } = require('../access-fixtures.cjs');
+const { createApp } = require('../../server/app');
+const { OPEN_DEMO_BANNER, OPEN_DEMO_CLIENTS } = require('../../server/config/open-demo');
 
 const SNAPSHOT = {
   AUTH_MODE: process.env.AUTH_MODE,

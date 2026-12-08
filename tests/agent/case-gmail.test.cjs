@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createCaseMailbox } = require('../server/services/case-gmail');
+const { createCaseMailbox } = require('../../server/services/case-gmail');
 
 test('Gmail transport threads the approved reminder and recognizes only a matching inbound reply', async () => {
   const calls = [];

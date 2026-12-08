@@ -1,4 +1,4 @@
-const { token, user, authenticated, demoClients } = require('./access-fixtures.cjs');
+const { token, user, authenticated, demoClients } = require('../access-fixtures.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { once } = require('node:events');
@@ -29,7 +29,7 @@ async function withApp(entry, mode, run) {
   }
 }
 
-for (const entry of ['../server.js', '../api/index.js']) {
+for (const entry of ['../../server.js', '../../api/index.js']) {
   test(entry + ' returns typed 503s when BigQuery fails', async (t) => {
     t.mock.method(BigQuery.prototype, 'query', async () => { throw new Error('forced BigQuery outage'); });
     await withApp(entry, false, async request => {
@@ -61,7 +61,7 @@ for (const entry of ['../server.js', '../api/index.js']) {
   });
 }
 
-for (const entry of ['../server.js', '../api/index.js']) {
+for (const entry of ['../../server.js', '../../api/index.js']) {
   test(entry + ' serves only file-backed benchmarks and refuses missing CSV', async (t) => {
     const read = fs.readFileSync;
     let missing = false;

@@ -7,7 +7,7 @@ const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { user, token, authenticated } = require('./access-fixtures.cjs');
+const { user, token, authenticated } = require('../access-fixtures.cjs');
 
 const client = '29AAAAA0000A1Z5';
 const vendor = '07BBBBB1111B1Z6';

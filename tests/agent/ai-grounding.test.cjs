@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const test = require('node:test');
-const { buildContent, callGeminiApi, createAiService, geminiConfigured, listGeminiModels, renderStructuredText, requestGemini } = require('../server/ai/aiService');
+const { buildContent, callGeminiApi, createAiService, geminiConfigured, listGeminiModels, renderStructuredText, requestGemini } = require('../../server/ai/aiService');
 
 const record = {
   reconciliation_id: 'a'.repeat(64), invoice_number: 'INV-2026-001',

@@ -49,7 +49,7 @@ test('H05/H06 attribution needs a preparer and the browser clock is not a score 
 });
 
 test('H03 benchmark only pairs measured rows and rejects legacy fallback markers', async () => {
-  const { benchmarkSeries } = await import('../src/benchmark.mjs');
+  const { benchmarkSeries } = await import('../../src/benchmark.mjs');
   const measurements = [{ Scale: 500, Backend: 'pandas', 'Time (s)': 8 }, { Scale: 500, Backend: 'cudf', 'Time (s)': 2 }];
   const [pair] = benchmarkSeries(measurements);
   assert.equal(pair.pandas / pair.cudf, 4);

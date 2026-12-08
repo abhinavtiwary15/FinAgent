@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { BigQuery } = require('@google-cloud/bigquery');
-const { token, user, authenticated, demoClients } = require('./access-fixtures.cjs');
+const { token, user, authenticated, demoClients } = require('../access-fixtures.cjs');
 
 const [a, b] = demoClients;
 const beta = 'decisionforge-test-token-beta';
@@ -18,9 +18,9 @@ const rows = [a, b].map((client_gstin, index) => ({
 }));
 
 function appFactory() {
-  if (!process.env.DF_PHASE5_BASELINE) return require('../server/app').createApp;
+  if (!process.env.DF_PHASE5_BASELINE) return require('../../server/app').createApp;
   const load = name => {
-    const filename = require.resolve('../server/' + name);
+    const filename = require.resolve('../../server/' + name);
     const original = new Module(filename, module);
     original.filename = filename;
     original.paths = Module._nodeModulePaths(path.dirname(filename));
@@ -155,7 +155,7 @@ test('G03 hosted review storage uses a scoped atomic key and fails closed when m
   t.mock.method(BigQuery.prototype, 'query', async ({ params }) => [
     rows.filter(row => params.authorized_clients.includes(row.client_gstin) && row.reconciliation_id === params.reconciliation_id),
   ]);
-  const make = require('../server/app').createApp;
+  const make = require('../../server/app').createApp;
   const endpoint = '/api/reconciliation/review';
   await listen(make(), async request => {
     assert.equal((await request(endpoint + '?reconciliation_id=' + ids[0], token)).status, 503);
@@ -219,7 +219,7 @@ test('F-009 F-010 concurrent onboarding preserves distinct clients, prevents dup
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  const app = require('../server/app').createApp({ dataDir: dir });
+  const app = require('../../server/app').createApp({ dataDir: dir });
   try {
     await listen(app, async request => {
       // Concurrent distinct client writes + concurrent duplicate writes for the same GSTIN

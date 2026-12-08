@@ -1,4 +1,4 @@
-const { token, user, authenticated, demoClients } = require('./access-fixtures.cjs');
+const { token, user, authenticated, demoClients } = require('../access-fixtures.cjs');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
@@ -143,8 +143,8 @@ test('L01 A02 shared entry route contract and distinct invoice details and draft
     ? realFetch(url, ...args) : Promise.reject(new Error('Gemini disabled by test')));
   mockBigQuery(t);
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'decisionforge-parity-'));
-  const local = await withEntry('../server.js', dataDir, contract);
-  const hosted = await withEntry('../api/index.js', await fs.mkdtemp(path.join(os.tmpdir(), 'decisionforge-parity-api-')), contract);
+  const local = await withEntry('../../server.js', dataDir, contract);
+  const hosted = await withEntry('../../api/index.js', await fs.mkdtemp(path.join(os.tmpdir(), 'decisionforge-parity-api-')), contract);
   assert.deepEqual(local, hosted);
   console.log('Parity:', Object.entries(local).map(([name, value]) => name + '=' + value.status).join(' | '));
   console.log('Same invoice and vendor by reconciliation ID:', first.client_gstin, first.pr_total_itc_claimed, second.client_gstin, second.pr_total_itc_claimed);
@@ -153,7 +153,7 @@ test('L01 A02 shared entry route contract and distinct invoice details and draft
 test('E03 validates and caps input, uses one ordered query, canonical keys, TTL and capacity', async t => {
   const query = mockBigQuery(t);
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'decisionforge-cache-'));
-  await withEntry('../api/index.js', dataDir, async request => {
+  await withEntry('../../api/index.js', dataDir, async request => {
     const firstPage = await request('/api/reconciliation?limit=500&offset=000&search=A&ignore=one');
     const samePage = await request('/reconciliation?ignored=two&search=a&limit=100');
     assert.deepEqual(firstPage, samePage);
@@ -163,7 +163,7 @@ test('E03 validates and caps input, uses one ordered query, canonical keys, TTL 
     assert.equal(query.mock.calls[0].arguments[0].maximumBytesBilled, '1073741824');
     assert.equal(query.mock.calls[0].arguments[0].jobTimeoutMs, 15000);
 
-    const { createReadCache } = require('../server/middleware/read-cache');
+    const { createReadCache } = require('../../server/middleware/read-cache');
     const cache = createReadCache(() => false);
     function read(input) {
       const response = { statusCode: 200, json(body) { return body; } };

@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { token, user, authenticated } = require('./access-fixtures.cjs');
+const { token, user, authenticated } = require('../access-fixtures.cjs');
 
 const client = '29BBBBB1111B2Z6';
 const vendor = '07AAAAA0000A1Z5';

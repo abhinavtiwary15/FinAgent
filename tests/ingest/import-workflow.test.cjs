@@ -1,5 +1,5 @@
 const { BigQuery } = require('@google-cloud/bigquery');
-const { token, user, authenticated, demoClients } = require('./access-fixtures.cjs');
+const { token, user, authenticated, demoClients } = require('../access-fixtures.cjs');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -287,7 +287,7 @@ test('E02 upload rejects oversized, invalid extension, MIME, magic and row count
 });
 
 test('E02 staged row TTL removes the payload and preserves committed data', async () => {
-  const { openImportStore } = require('../server/stores/import-store');
+  const { openImportStore } = require('../../server/stores/import-store');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'df-import-ttl-'));
   const store = openImportStore(directory, 'ttl');
   try {
@@ -304,7 +304,7 @@ test('E02 staged row TTL removes the payload and preserves committed data', asyn
 });
 
 test('C01 expired job leases resume committed work without stale worker overwrites', async () => {
-  const { openImportStore } = require('../server/stores/import-store');
+  const { openImportStore } = require('../../server/stores/import-store');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'df-job-lease-'));
   const store = openImportStore(directory, 'lease');
   try {
@@ -330,7 +330,7 @@ test('C01 expired job leases resume committed work without stale worker overwrit
 });
 
 test('E02 abandoned workbook worker files are removed after TTL', async () => {
-  const { pruneWorkerFiles } = require('../server/ingest/import-processing');
+  const { pruneWorkerFiles } = require('../../server/ingest/import-processing');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'df-worker-ttl-'));
   const stale = await fs.mkdtemp(path.join(root, 'decisionforge-import-'));
   const active = await fs.mkdtemp(path.join(root, 'decisionforge-import-'));
@@ -345,7 +345,7 @@ test('E02 abandoned workbook worker files are removed after TTL', async () => {
 });
 
 test('C01 frontend sends multipart staging and JSON commit bodies', async t => {
-  const source = await fs.readFile(path.join(__dirname, '../src/api.js'), 'utf8');
+  const source = await fs.readFile(path.join(__dirname, '../../src/api.js'), 'utf8');
   const { api } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   const posted = t.mock.method(global, 'fetch', async () => new Response(JSON.stringify({ import_id: 'abc' })));
   const form = new FormData();
@@ -386,7 +386,7 @@ test('N03 missing recipient is quarantined and visible only to the uploading fir
 });
 
 test('F-022 empty or unset BIGQUERY_PROJECT_ID disables BigQuery, serves local data cleanly, and supports graceful shutdown', async t => {
-  const { createApp } = require('../server/app');
+  const { createApp } = require('../../server/app');
   const bqQuery = t.mock.method(BigQuery.prototype, 'query', async () => {
     throw new Error('BigQuery must not be called when BIGQUERY_PROJECT_ID is disabled');
   });
@@ -495,8 +495,8 @@ test('F-022 empty or unset BIGQUERY_PROJECT_ID disables BigQuery, serves local d
   const shutdownDir = await fs.mkdtemp(path.join(os.tmpdir(), 'df-shutdown-'));
   const priorDataDir = process.env.DECISIONFORGE_DATA_DIR;
   process.env.DECISIONFORGE_DATA_DIR = shutdownDir;
-  delete require.cache[require.resolve('../server')];
-  const serverSource = require('../server');
+  delete require.cache[require.resolve('../../server')];
+  const serverSource = require('../../server');
   try {
     for (const signal of ['SIGTERM', 'SIGINT']) {
       const listener = serverSource.listen(0, '127.0.0.1');
@@ -528,8 +528,8 @@ test('F-018 SQLite connections enforce PRAGMA foreign_keys = ON across cases, im
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'df-fk-'));
   const express = require('express');
   const { DatabaseSync } = require('node:sqlite');
-  const { createApp } = require('../server/app');
-  const { registerReviewRoutes } = require('../server/routes/reconciliation');
+  const { createApp } = require('../../server/app');
+  const { registerReviewRoutes } = require('../../server/routes/reconciliation');
   const prior = {
     ACCESS_USERS_JSON: process.env.ACCESS_USERS_JSON,
     DEMO_MODE: process.env.DEMO_MODE,
@@ -633,7 +633,7 @@ test('F-014 nil-return GSTR-2B (b2b: []) commits without quarantine and reconcil
 
 test('F-007 materialized SQLite results paginate and point-lookup without parsing all period result_json blobs', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'df-f007-'));
-  const { openImportStore } = require('../server/stores/import-store');
+  const { openImportStore } = require('../../server/stores/import-store');
   const store = openImportStore(path.join(dir, 'imports'), 'f007-tenant');
   t.after(async () => {
     store.close();
