@@ -24,7 +24,7 @@ function parseApproval(input, now) {
   const { expected_version, recipient, subject, first_body, reminder_body, reminder_at } = input || {};
   if (!Number.isSafeInteger(expected_version) || expected_version < 1 ||
       typeof recipient !== 'string' || recipient.length > 254 || !address.test(recipient) ||
-      typeof subject !== 'string' || !/^[\x20-\x7e]{1,150}$/.test(subject) || !subject.trim() ||
+      typeof subject !== 'string' || subject.length > 150 || /\p{Cc}/u.test(subject) || !subject.trim() ||
       ![first_body, reminder_body].every(body => typeof body === 'string' && body.trim() && body.length <= 3000 && !body.includes('\0')) ||
       typeof reminder_at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(reminder_at)) return null;
   const due = Date.parse(reminder_at);
@@ -143,7 +143,7 @@ function createOutreachWorker({ store, transaction, mailbox, now, checkEvidence,
       )
       UPDATE case_outbox SET state = 'canceled', finished_at = ?, reason = 'approval_window_expired'
       WHERE state = 'queued' AND case_id IN (SELECT case_id FROM expired)`).run(now(), now());
-      const job = db.prepare(`
+      const jobs = db.prepare(`
         SELECT m.*, o.recipient, o.subject, o.evidence_version, c.tenant, c.client_gstin,
           c.reconciliation_id, c.filing_period, first.thread_id AS first_thread, first.provider_id AS first_message
         FROM case_outbox m JOIN case_outreach o USING (case_id) JOIN cases c ON c.id = m.case_id
@@ -151,9 +151,9 @@ function createOutreachWorker({ store, transaction, mailbox, now, checkEvidence,
         WHERE m.state = 'queued' AND m.due_at <= ? AND o.withdrawn_at IS NULL AND o.reply_id IS NULL
           AND (m.kind = 'first' OR first.state = 'sent')
           AND NOT EXISTS (SELECT 1 FROM case_evidence e WHERE e.case_id = m.case_id AND e.version > o.evidence_version)
-        ORDER BY m.due_at LIMIT 1
-      `).get(now());
-      if (job) {
+        ORDER BY m.due_at LIMIT 10
+      `).all(now());
+      for (const job of jobs) {
         try {
           await dispatch(job);
         } catch {
@@ -165,14 +165,15 @@ function createOutreachWorker({ store, transaction, mailbox, now, checkEvidence,
       const closedFilter = hasSignoffs
         ? 'AND NOT EXISTS (SELECT 1 FROM case_signoffs s WHERE s.case_id = o.case_id AND s.evidence_version >= o.evidence_version)'
         : '';
-      const poll = db.prepare(`SELECT o.case_id, o.recipient, c.tenant, m.thread_id AS first_thread
+      const polls = db.prepare(`SELECT o.case_id, o.recipient, c.tenant, m.thread_id AS first_thread
         FROM case_outreach o JOIN cases c ON c.id = o.case_id JOIN case_outbox m USING (case_id)
         WHERE m.kind = 'first' AND m.state = 'sent' AND o.next_poll_at <= ?
           AND o.reply_id IS NULL AND o.withdrawn_at IS NULL AND o.escalated_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM case_evidence e WHERE e.case_id = o.case_id AND e.version > o.evidence_version)
           ${closedFilter}
-        ORDER BY o.next_poll_at LIMIT 1`).get(now());
-      if (poll && mailbox.allows(poll.tenant, poll.recipient)) {
+        ORDER BY o.next_poll_at LIMIT 10`).all(now());
+      for (const poll of polls) {
+        if (!mailbox.allows(poll.tenant, poll.recipient)) continue;
         try { await checkReplies(poll); } catch {
           db.prepare('UPDATE case_outreach SET next_poll_at = ? WHERE case_id = ? AND reply_id IS NULL AND withdrawn_at IS NULL AND escalated_at IS NULL').run(now() + 60_000, poll.case_id);
         }

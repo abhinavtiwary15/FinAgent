@@ -26,8 +26,8 @@ function createReviewStore({ dataDir, demoMode = isDemoMode, reviewRedis = getRe
   }
 
   function reviewDirectory() {
-    const dirs = getDirsConfig();
-    return dirs.reviewDir || path.join(dataDir, 'local-reviews');
+    const dirs = getDirsConfig(process.env, dataDir);
+    return dirs.reviewDir;
   }
 
   function store() {

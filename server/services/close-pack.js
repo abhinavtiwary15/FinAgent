@@ -48,9 +48,9 @@ function matchesCurrentInputs(record, pair) {
 function carriedInto(db, period, loadInputs) {
   const pack = db.prepare(`SELECT p.filing_period, r.version, r.carry_period, json_extract(r.payload, '$.unresolved') AS items
     FROM close_periods p JOIN close_packs r ON p.id = r.period_id
-    WHERE p.tenant = ? AND p.client_gstin = ? AND p.filing_period = ?
-    ORDER BY r.version DESC LIMIT 1`).get(period.tenant, period.client_gstin, previousPeriod(period.filing_period));
-  if (!pack || pack.carry_period !== period.filing_period) return [];
+    WHERE p.tenant = ? AND p.client_gstin = ? AND p.filing_period < ?
+    ORDER BY p.filing_period DESC, r.version DESC LIMIT 1`).get(period.tenant, period.client_gstin, period.filing_period);
+  if (!pack || !pack.carry_period || pack.carry_period > period.filing_period) return [];
   const items = JSON.parse(pack.items);
   const signed = db.prepare(`SELECT c.id, c.filing_period, e.record FROM cases c
     JOIN case_signoffs s ON s.case_id = c.id

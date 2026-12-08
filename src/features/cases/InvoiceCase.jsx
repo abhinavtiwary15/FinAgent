@@ -90,14 +90,22 @@ function CaseTimeline({ timeline }) {
 
 function OutreachForm({ busy, button, vendorDraft, contact, approve, sandbox, simulated }) {
   const [firstBody, setFirstBody] = useState(() => sandbox ? vendorDraft : '');
+  const [formError, setFormError] = useState('');
   const due = sandbox ? new Date(sandbox.clock + 120000) : null;
   const localDue = due && new Date(due.valueOf() - due.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   return (
     <form className="case-approval-form" onSubmit={event => {
       event.preventDefault();
       const data = Object.fromEntries(new FormData(event.currentTarget));
-      approve({ ...data, reminder_at: new Date(data.reminder_at).toISOString() });
+      const parsedDue = Date.parse(String(data.reminder_at || ''));
+      if (!Number.isFinite(parsedDue)) {
+        setFormError('Enter a valid reminder date and time.');
+        return;
+      }
+      setFormError('');
+      approve({ ...data, reminder_at: new Date(parsedDue).toISOString() });
     }}>
+      {formError && <p className="df-notice" data-tone="error" role="alert">{formError}</p>}
       <header className="case-module-heading">
         <div><h3>Vendor outreach</h3><p>Review the exact email and one reminder before either can be queued.</p></div>
         <span className="ws-status" data-tone="warning">CA approval required</span>
@@ -335,7 +343,7 @@ export default function InvoiceCase({ reconciliationId, vendorDraft, sandbox }) 
         <CaseTimeline timeline={invoiceCase.timeline} />
         {invoiceCase.handoffs?.length > 0 && <details className="case-disclosure">
           <summary>Recent handoffs</summary>
-          <ul>{invoiceCase.handoffs.map((handoff, index) => <li key={index}>{handoff.actor_user_id} assigned {handoff.next_owner} · {handoff.note}</li>)}</ul>
+          <ul>{invoiceCase.handoffs.map((handoff, index) => <li key={`${handoff.changed_at}-${handoff.actor_user_id}-${handoff.next_owner}-${index}`}>{handoff.actor_user_id} assigned {handoff.next_owner} · {handoff.note}</li>)}</ul>
         </details>}
         <FirmMemoryPanel memory={invoiceCase.memory} canEdit={invoiceCase.can_sign_off} busy={busy}
           save={record => run(signal => api.updateCaseMemory(invoiceCase.id, record, signal))} />

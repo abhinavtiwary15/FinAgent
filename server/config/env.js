@@ -115,8 +115,8 @@ function getBigQueryConfig(env = process.env) {
   };
 }
 
-function getDirsConfig(env = process.env) {
-  const dataDir = env.DECISIONFORGE_DATA_DIR || path.join(ROOT, 'data');
+function getDirsConfig(env = process.env, fallbackDataDir = path.join(ROOT, 'data')) {
+  const dataDir = env.DECISIONFORGE_DATA_DIR || fallbackDataDir;
   return {
     root: ROOT,
     dataDir,

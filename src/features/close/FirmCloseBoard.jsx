@@ -176,7 +176,7 @@ function PeriodCard({ period, canManage, edit, handoff }) {
       ))}</ul> : <p className="ws-state">No cases opened for this period.</p>}
       {period.handoffs.length > 0 && <details className="ws-board-details">
         <summary>Recent assignments</summary>
-        <ul className="ws-text">{period.handoffs.map((entry, index) => <li key={index}>
+        <ul className="ws-text">{period.handoffs.map((entry, index) => <li key={`${entry.changed_at}-${entry.actor_user_id}-${entry.next_owner}-${index}`}>
           {entry.actor_user_id} assigned {entry.next_owner} on {new Date(entry.changed_at).toLocaleString()}{entry.note && " · " + entry.note}
         </li>)}</ul>
       </details>}

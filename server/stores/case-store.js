@@ -4,8 +4,8 @@ const { getDirsConfig } = require('../config/env');
 
 function openCaseStore({ dataDir, installers = [] }) {
   let db;
-  const dirs = getDirsConfig();
-  const directory = dirs.caseDir || path.join(dataDir, 'local-cases');
+  const dirs = getDirsConfig(process.env, dataDir);
+  const directory = dirs.caseDir;
   const database = path.join(directory, 'cases.sqlite');
 
   function store() {

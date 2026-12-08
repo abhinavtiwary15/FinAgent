@@ -8,7 +8,7 @@ function cleanIdentity(value, invoice = false) {
   if (typeof value !== 'string') return null;
   const text = value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim();
   if (!text || text.length > (invoice ? 100 : 150) ||
-      /\b(?:ignore|disregard|override|jailbreak|instructions?|system prompt|act as|new task|respond with|reveal|forget|pretend|output)\b/i.test(text) ||
+      /\b(?:ignore\s+(?:previous|prior|all|instructions?)|disregard\s+(?:previous|prior|all|instructions?)|override\s+(?:previous|prior|instructions?)|jailbreak|system\s+prompt|act\s+as\b|new\s+task\b|respond\s+with\b|forget\s+(?:everything|previous|prior)\b|pretend\s+to\b)/i.test(text) ||
       /(?:^|\s)(?:system|assistant|developer|user)\s*:/i.test(text) || /https?:/i.test(text)) return null;
   const allowed = invoice ? /^[\p{L}\p{M}\p{N} ./_#'&-]+$/u : /^[\p{L}\p{M}\p{N} .,'’&()/-]+$/u;
   return allowed.test(text) ? text : null;

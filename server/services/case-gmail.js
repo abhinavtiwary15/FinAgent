@@ -125,8 +125,23 @@ function createCaseMailbox(env = process.env, request = fetch, now = Date.now) {
         if (!/^<[^<>\s]+>$/.test(replyTo || '')) throw new Error('Original message ID is unavailable.');
         references = ['In-Reply-To: ' + replyTo, 'References: ' + replyTo];
       }
+      const encodeRfc2047 = value => {
+        if (/^[\x20-\x7e]+$/.test(value)) return value;
+        const words = [];
+        let current = '';
+        for (const ch of value) {
+          if (Buffer.byteLength(current + ch, 'utf8') > 45 && current) {
+            words.push(`=?UTF-8?B?${Buffer.from(current, 'utf8').toString('base64')}?=`);
+            current = ch;
+          } else {
+            current += ch;
+          }
+        }
+        if (current) words.push(`=?UTF-8?B?${Buffer.from(current, 'utf8').toString('base64')}?=`);
+        return words.join('\r\n ');
+      };
       const message = [
-        'From: ' + sender, 'To: ' + job.recipient, 'Subject: ' + job.subject,
+        'From: ' + sender, 'To: ' + job.recipient, 'Subject: ' + encodeRfc2047(job.subject),
         'Message-ID: <' + job.id + '@decisionforge.local>', ...references,
         'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',
         'Content-Transfer-Encoding: base64', '',

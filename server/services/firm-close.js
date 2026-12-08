@@ -115,18 +115,20 @@ function createFirmCloseService({ transaction, readCase, periodInputs, responseB
             EXISTS(SELECT 1 FROM case_outbox WHERE case_id = current.id AND state = 'needs_review') AS delivery_review,
             EXISTS(SELECT 1 FROM case_outbox WHERE case_id = current.id AND reason = 'approval_window_expired') AS expired_outreach,
             COUNT(*) OVER() AS total_cases, MAX(captured_at) OVER() AS last_evidence_at
-          FROM current ORDER BY status = 'closed', itc_at_risk DESC NULLS LAST, created_at, id LIMIT 20
+          FROM current ORDER BY status = 'closed', itc_at_risk DESC NULLS LAST, created_at, id LIMIT 21
         `).all(req.auth.tenant, row.client_gstin, row.filing_period);
+        const visibleCases = cases.slice(0, 20);
         return {
           ...row,
           inputs,
           source_files: source,
           case_count: cases[0]?.total_cases ?? 0,
+          cases_truncated: cases.length > 20,
           latest_pack: packVersions(db, row.id)[0] ?? null,
           carried: carriedInto(db, { ...row, tenant: req.auth.tenant }, keys => periodInputs(req, keys)),
           last_evidence_at: cases[0]?.last_evidence_at ?? null,
           handoffs: handoffs(db, 'period_id', row.id),
-          cases: cases.map(({ total_cases: _count, last_evidence_at: _time, ...entry }) => {
+          cases: visibleCases.map(({ total_cases: _count, last_evidence_at: _time, ...entry }) => {
             if (entry.data_source === 'imported_locally' && !matchesCurrentInputs(entry, pair)) {
               return { ...entry, status: 'open', blocker: 'Review latest import evidence' };
             }
