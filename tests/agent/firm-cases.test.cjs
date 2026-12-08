@@ -391,7 +391,7 @@ test('F-011 auto-created and carried-forward periods default reviewer to creatin
   const junePack = (await req('/close-periods/' + june.id + '/pack', caOne)).body;
   assert.equal((await req('/close-periods/' + june.id + '/pack/sign', caOne, { digest: junePack.digest, disposition: 'Close June' })).status, 201);
   // Verify UI renders assign reviewer prompt when unassigned
-  const panelSource = await fs.readFile('src/pages/ClosePackPanel.jsx', 'utf8');
+  const panelSource = await fs.readFile('src/features/close/ClosePackPanel.jsx', 'utf8');
   assert.match(panelSource, /Assign a CA reviewer/);
 });
 

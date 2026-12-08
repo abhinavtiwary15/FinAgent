@@ -131,8 +131,8 @@ test('F03 fallback logs retain status without provider body, identifiers, amount
 });
 
 test('D02 web labels come from provenance and legacy disk caches are inactive', () => {
-  const invoice = readFileSync('src/pages/InvoiceDetail.jsx', 'utf8');
-  const review = readFileSync('src/pages/MismatchDetection.jsx', 'utf8');
+  const invoice = readFileSync('src/features/cases/InvoiceDetail.jsx', 'utf8');
+  const review = readFileSync('src/features/reconciliation/MismatchDetection.jsx', 'utf8');
   assert.doesNotMatch(invoice + review, /AI-generated grounded draft|AI-grounded analysis/);
   assert.match(invoice, /const sourceLabel = value => value === ["']gemini["'] \? ["']Gemini["'] : value === ["']template["'] \? ["']Rule-based template["'] : ["']Source unavailable["']/);
   assert.match(invoice, /sourceLabel\(draftProvenance\?\.source\)/);

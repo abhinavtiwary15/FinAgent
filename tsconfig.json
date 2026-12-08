@@ -8,5 +8,5 @@
     "target": "ES2022",
     "skipLibCheck": true
   },
-  "include": ["src/exports.mjs", "src/routes.mjs", "src/benchmark.mjs"]
+  "include": ["src/features/reports/exports.mjs", "src/shared/routes.mjs", "src/features/reports/benchmark.mjs"]
 }

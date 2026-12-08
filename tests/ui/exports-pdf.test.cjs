@@ -6,7 +6,7 @@ const { createHash } = require('node:crypto');
 const PDFDocument = require('pdfkit');
 
 test('signed working paper verifies the saved digest and retains every source row and case decision', async () => {
-  const { verifySignedClosePack, closePackSections, createClosePackPdf } = await import('../../src/close-pack-pdf.mjs');
+  const { verifySignedClosePack, closePackSections, createClosePackPdf } = await import('../../src/features/close/close-pack-pdf.mjs');
   const rows = Array.from({ length: 28 }, (_, index) => ({
     invoice_number: 'IN-' + index, vendor_gstin: '07AAAAA0000A1Z5',
     invoice_id: 'register-row-' + index, gstr2b_id: 'statement-row-' + index, mismatch_type: 'CLEAN_MATCH',
@@ -50,7 +50,7 @@ test('signed working paper verifies the saved digest and retains every source ro
 });
 
 test('G03 hash routes round-trip screen and reconciliation identity', async () => {
-  const { pageHash, parseRoute } = await import('../../src/routes.mjs');
+  const { pageHash, parseRoute } = await import('../../src/shared/routes.mjs');
   const id = 'a'.repeat(64);
   assert.deepEqual(parseRoute(pageHash('invoice', id)), { page: 'invoice', id });
   assert.deepEqual(parseRoute('#/ledger'), { page: 'ledger' });
@@ -61,7 +61,7 @@ test('G03 hash routes round-trip screen and reconciliation identity', async () =
 });
 
 test('H08 exports the captured snapshot with BOM, formula escaping and no mislabeled snapshots', async () => {
-  const { ledgerCsv, requireSnapshot } = await import('../../src/exports.mjs');
+  const { ledgerCsv, requireSnapshot } = await import('../../src/features/reports/exports.mjs');
   const filters = { client_gstin: '29BBBBB1111B2Z6', search: 'in', risk_label: 'HIGH' };
   const rows = Array.from({ length: 107 }, (_, index) => ({
     reconciliation_id: String(index), invoice_number: index === 0 ? '=X' : 'IN-' + index,
@@ -89,7 +89,7 @@ test('H08 exports the captured snapshot with BOM, formula escaping and no mislab
 
 test('H08 PDF embeds the font and report types preserve distinct data', async () => {
   const PDFDocument = require('pdfkit');
-  const { reportSections, createReportPdf } = await import('../../src/reports.mjs');
+  const { reportSections, createReportPdf } = await import('../../src/features/reports/reports.mjs');
   class UncompressedPdf extends PDFDocument {
     constructor(options) { super({ ...options, compress: false }); }
   }

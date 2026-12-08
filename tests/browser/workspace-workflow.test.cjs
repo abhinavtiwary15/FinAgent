@@ -412,7 +412,7 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
   await originalClaim.click();
   await page.waitForFunction(reconciliation => location.hash === '#/invoice/' + reconciliation, {}, id);
   console.log('Chrome displayed archived duplicate evidence and navigated to the retained claim.');
-  assert.doesNotMatch(await fs.readFile('src/components/ErrorBoundary.jsx', 'utf8'), /className="ml-64 /);
+  assert.doesNotMatch(await fs.readFile('src/shared/ErrorBoundary.jsx', 'utf8'), /className="ml-64 /);
   const menuSelector = 'button[aria-controls="workspace-navigation"]';
   for (const width of [820, 390]) {
     await page.setViewport({ width, height: 844 });
@@ -442,7 +442,7 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
   await page.waitForFunction(() => location.hash === '#/mismatch');
   await page.waitForFunction(selector => document.activeElement.matches(selector), {}, menuSelector);
   console.log('Chrome drawer and focus restoration verified at tablet and mobile widths.');
-  const { workspaceRoutes } = await import('../../src/routes.mjs');
+  const { workspaceRoutes } = await import('../../src/shared/routes.mjs');
   for (const width of [320, 360, 390, 414, 768]) {
     await page.setViewport({ width, height: 844 });
     for (const { id: route, label } of workspaceRoutes) {

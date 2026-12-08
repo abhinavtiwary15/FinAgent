@@ -7,7 +7,7 @@ const puppeteer = require('puppeteer-core');
 const { token, demoClients } = require('../access-fixtures.cjs');
 
 test('entry routing gives intake precedence and preserves staff hashes and landing anchors', async () => {
-  const { parseEntryRoute } = await import('../../src/routes.mjs');
+  const { parseEntryRoute } = await import('../../src/shared/routes.mjs');
   const intakeToken = 'x'.repeat(43);
   for (const pathname of ['/', '/sign-in']) {
     assert.deepEqual(parseEntryRoute(pathname, '#/intake/' + intakeToken), { surface: 'intake', token: intakeToken });
@@ -146,7 +146,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   await visit('/');
   await heading(landingHeading);
   await page.waitForNetworkIdle();
-  const { brand } = await import('../../src/brand.mjs');
+  const { brand } = await import('../../src/shared/brand.mjs');
   assert.equal(await page.$eval('.landing-header .landing-wordmark', node => node.innerText.trim()), brand.name);
   assert.equal(await page.$eval('.landing-champagne-trail', node => getComputedStyle(node).display), 'none',
     'reduced motion should disable the sparkle trail');

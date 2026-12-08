@@ -345,7 +345,7 @@ test('E02 abandoned workbook worker files are removed after TTL', async () => {
 });
 
 test('C01 frontend sends multipart staging and JSON commit bodies', async t => {
-  const source = await fs.readFile(path.join(__dirname, '../../src/api.js'), 'utf8');
+  const source = await fs.readFile(path.join(__dirname, '../../src/shared/api.js'), 'utf8');
   const { api } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   const posted = t.mock.method(global, 'fetch', async () => new Response(JSON.stringify({ import_id: 'abc' })));
   const form = new FormData();
