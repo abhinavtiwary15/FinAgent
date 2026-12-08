@@ -1,7 +1,6 @@
-const fs = require('node:fs');
-const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { buildContent } = require('./ai-templates');
+const { getGeminiKey, getGeminiModel } = require('../config/env');
 
 const VERSION = 'grounded-text-v1';
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
@@ -57,17 +56,7 @@ let verifiedKeyHash = null;
 const digestKey = value => createHash('sha256').update(value).digest('hex');
 
 function getGeminiApiKey() {
-  if (Object.hasOwn(process.env, 'GEMINI_API_KEY')) {
-    return process.env.GEMINI_API_KEY?.trim() || null;
-  }
-  try {
-    const envFile = path.join(__dirname, '..', '.env.local');
-    const key = /^[ \t]*GEMINI_API_KEY[ \t]*=[ \t]*([^\r\n]*)\r?$/m.exec(fs.readFileSync(envFile, 'utf8'))?.[1].trim();
-    return key?.replace(/^(['"])(.*)\1$/, '$2') || null;
-  } catch (error) {
-    if (error.code !== 'ENOENT') console.warn('[gemini] key file unavailable');
-    return null;
-  }
+  return getGeminiKey();
 }
 
 function geminiStatus() {
@@ -148,7 +137,7 @@ async function readBounded(response, controller) {
   }
 }
 
-async function callGeminiApi(data, { model = process.env.GEMINI_MODEL || DEFAULT_MODEL, timeoutMs = 8000 } = {}) {
+async function callGeminiApi(data, { model = getGeminiModel(DEFAULT_MODEL), timeoutMs = 8000 } = {}) {
   const candidate = await requestGemini({
     systemInstruction: { parts: [{ text: [
       'Write a short professional GST reconciliation message in the requested language.',
@@ -173,7 +162,7 @@ async function callGeminiApi(data, { model = process.env.GEMINI_MODEL || DEFAULT
   }
 }
 
-async function requestGemini(body, { model = process.env.GEMINI_MODEL || DEFAULT_MODEL, timeoutMs = 8000 } = {}) {
+async function requestGemini(body, { model = getGeminiModel(DEFAULT_MODEL), timeoutMs = 8000 } = {}) {
   const key = getGeminiApiKey();
   if (!key) throw new GeminiError('key_unavailable');
   const resolvedModel = normalizeModel(model);
@@ -287,7 +276,7 @@ function createAiService({ cacheRecords = true } = {}) {
     const locale = lang === 'hi' ? 'hi' : 'en';
     const content = buildContent(record, type, locale);
     if (content.audience === 'internal') return content.template;
-    const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+    const model = getGeminiModel(DEFAULT_MODEL);
     const key = keyFor(record, type, locale, model);
     const previous = cache.get(key);
     if (previous?.expiresAt > Date.now()) return previous.result;

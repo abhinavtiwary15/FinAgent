@@ -1,4 +1,4 @@
-const { buildContent } = require('../../pipeline/aiService');
+const { buildContent } = require('../ai/aiService');
 const { isDemoMode, isVercel } = require('../config/env');
 const { forbidden } = require('../middleware/access');
 const { GSTIN, RISK_ORDER } = require('../middleware/read-cache');

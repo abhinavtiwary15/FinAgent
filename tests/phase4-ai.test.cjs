@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const test = require('node:test');
-const { buildContent, callGeminiApi, createAiService, geminiConfigured, listGeminiModels, renderStructuredText, requestGemini } = require('../pipeline/aiService');
+const { buildContent, callGeminiApi, createAiService, geminiConfigured, listGeminiModels, renderStructuredText, requestGemini } = require('../server/ai/aiService');
 
 const record = {
   reconciliation_id: 'a'.repeat(64), invoice_number: 'INV-2026-001',
@@ -137,7 +137,7 @@ test('D02 web labels come from provenance and legacy disk caches are inactive', 
   assert.match(invoice, /const sourceLabel = value => value === ["']gemini["'] \? ["']Gemini["'] : value === ["']template["'] \? ["']Rule-based template["'] : ["']Source unavailable["']/);
   assert.match(invoice, /sourceLabel\(draftProvenance\?\.source\)/);
   assert.match(invoice, /sourceLabel\(detail\.explanation_source\)/);
-  assert.doesNotMatch(readFileSync('pipeline/aiService.js', 'utf8'), /(?:communication|explanation)_cache\.json/);
+  assert.doesNotMatch(readFileSync('server/ai/aiService.js', 'utf8'), /(?:communication|explanation)_cache\.json/);
 });
 
 test('F03 an empty Gemini key setting never consumes a neighboring environment variable', async t => {

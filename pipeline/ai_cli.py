@@ -18,4 +18,4 @@ def main(kind):
     if args.run_tests:
         return subprocess.run(["node", "--test", "tests/phase4-ai.test.cjs"], cwd=root).returncode
     payload = args.record.encode("utf-8") if args.record is not None else sys.stdin.buffer.read()
-    return subprocess.run(["node", "pipeline/ai-cli.js", kind], cwd=root, input=payload).returncode
+    return subprocess.run(["node", "server/ai/ai-cli.js", kind], cwd=root, input=payload).returncode

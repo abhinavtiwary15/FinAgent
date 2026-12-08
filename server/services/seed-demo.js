@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parse } = require('csv-parse/sync');
 
-const { parseCsv, normalizeRows } = require('../../pipeline/parseFile');
+const { parseCsv, normalizeRows } = require('../ingest/parseFile');
 const { openImportStore } = require('../stores/import-store');
-const { python } = require('./import-processing');
+const { python } = require('../ingest/import-processing');
 const { recordsWithSource, reconciliationSummary } = require('./import-service');
 const { OPEN_DEMO_TENANT, SEEDED_CSV_CLIENTS, FIXTURE_CLIENTS, createSimulatedMailbox, chooseScriptedDemoTool } = require('../config/open-demo');
 const { ROOT, getDirsConfig } = require('../config/env');

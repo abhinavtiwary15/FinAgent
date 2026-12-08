@@ -330,7 +330,7 @@ test('C01 expired job leases resume committed work without stale worker overwrit
 });
 
 test('E02 abandoned workbook worker files are removed after TTL', async () => {
-  const { pruneWorkerFiles } = require('../server/services/import-processing');
+  const { pruneWorkerFiles } = require('../server/ingest/import-processing');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'df-worker-ttl-'));
   const stale = await fs.mkdtemp(path.join(root, 'decisionforge-import-'));
   const active = await fs.mkdtemp(path.join(root, 'decisionforge-import-'));

@@ -1,4 +1,4 @@
-const { requestGemini, listGeminiModels, geminiConfigured } = require('../pipeline/aiService');
+const { requestGemini, listGeminiModels, geminiConfigured } = require('../server/ai/aiService');
 const { createCaseMailbox } = require('../server/services/case-gmail');
 
 async function checkGemini() {

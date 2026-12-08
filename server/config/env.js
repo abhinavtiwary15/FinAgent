@@ -17,7 +17,17 @@ function getPythonExecutable(env = process.env) {
 }
 
 function getGeminiKey(env = process.env) {
-  return env.GEMINI_API_KEY?.trim() || null;
+  if (Object.hasOwn(env, 'GEMINI_API_KEY')) {
+    return env.GEMINI_API_KEY?.trim() || null;
+  }
+  try {
+    const envFile = path.join(ROOT, '.env.local');
+    const key = /^[ \t]*GEMINI_API_KEY[ \t]*=[ \t]*([^\r\n]*)\r?$/m.exec(fs.readFileSync(envFile, 'utf8'))?.[1].trim();
+    return key?.replace(/^(['"])(.*)\1$/, '$2') || null;
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('[gemini] key file unavailable');
+    return null;
+  }
 }
 
 function getGeminiModel(fallback = 'gemini-3.5-flash-lite', env = process.env) {

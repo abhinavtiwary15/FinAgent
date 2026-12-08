@@ -1,5 +1,5 @@
 const { parentPort, workerData } = require('node:worker_threads');
-const { parseCsv, normalizeRows } = require('../../pipeline/parseFile');
+const { parseCsv, normalizeRows } = require('../ingest/parseFile');
 
 try {
   const { action, data, mapping } = workerData;

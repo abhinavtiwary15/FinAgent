@@ -2,7 +2,7 @@ const { OPEN_DEMO_BANNER, OPEN_DEMO_UPLOAD_MAX_BYTES, OPEN_DEMO_STAGE_TTL_MS } =
 const { isDemoMode, isVercel } = require('../config/env');
 const { createRateLimiter } = require('../middleware/rate-limit');
 const { forbidden } = require('../middleware/access');
-const { geminiConfigured, geminiStatus } = require('../../pipeline/aiService');
+const { geminiConfigured, geminiStatus } = require('../ai/aiService');
 
 function registerHealthRoutes(routes, {
   config,

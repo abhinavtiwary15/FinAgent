@@ -1,4 +1,4 @@
-const { buildContent, createAiService } = require('../../pipeline/aiService');
+const { buildContent, createAiService } = require('../ai/aiService');
 const viewContract = require('../config/view-contract.json');
 const { demoMode, unavailable } = require('../middleware/demo-guards');
 const { demoIdentity, RISK_ORDER } = require('../middleware/read-cache');
