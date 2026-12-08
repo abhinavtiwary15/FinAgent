@@ -1,12 +1,19 @@
 const { address } = require('./case-outreach');
+const { getMailboxEnv } = require('../config/env');
 
 function createCaseMailbox(env = process.env, request = fetch, now = Date.now) {
-  const { CASE_GMAIL_ACCESS_TOKEN: temporaryToken, CASE_GMAIL_REFRESH_TOKEN: refreshToken,
-    CASE_GMAIL_OAUTH_CLIENT_ID: clientId, CASE_GMAIL_OAUTH_CLIENT_SECRET: clientSecret,
-    CASE_GMAIL_SENDER: sender, CASE_GMAIL_TENANT: tenant } = env;
+  const {
+    accessToken: temporaryToken,
+    refreshToken,
+    clientId,
+    clientSecret,
+    sender,
+    tenant,
+    recipients: rawRecipients,
+  } = getMailboxEnv(env);
   if (!temporaryToken && !refreshToken) return null;
   if (refreshToken && (!clientId || !clientSecret)) throw new Error('Case Gmail refresh requires an OAuth client ID and secret.');
-  const recipients = new Set((env.CASE_GMAIL_RECIPIENTS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean));
+  const recipients = new Set((rawRecipients || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean));
   if (!sender || !address.test(sender) || !tenant || !recipients.size || [...recipients].some(value => !address.test(value))) {
     throw new Error('Case Gmail requires a sender, firm, and approved test recipients.');
   }

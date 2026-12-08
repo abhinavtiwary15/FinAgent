@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { openImportStore } = require('../server/import-store');
+const { openImportStore } = require('../server/stores/import-store');
 const client = '29BBBBB1111B2Z6';
 
 test('N01 selects matching period over newest and waits for a missing period', () => {

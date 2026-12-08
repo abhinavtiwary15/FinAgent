@@ -163,7 +163,7 @@ test('E03 validates and caps input, uses one ordered query, canonical keys, TTL 
     assert.equal(query.mock.calls[0].arguments[0].maximumBytesBilled, '1073741824');
     assert.equal(query.mock.calls[0].arguments[0].jobTimeoutMs, 15000);
 
-    const { createReadCache } = require('../server/read-contract');
+    const { createReadCache } = require('../server/middleware/read-cache');
     const cache = createReadCache(() => false);
     function read(input) {
       const response = { statusCode: 200, json(body) { return body; } };

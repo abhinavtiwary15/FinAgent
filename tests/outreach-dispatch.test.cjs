@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const { DatabaseSync } = require('node:sqlite');
 const test = require('node:test');
-const { createCaseMailbox } = require('../server/case-gmail');
-const { installOutreach, saveApproval, readOutreach, cancelPending, createOutreachWorker } = require('../server/case-outreach');
+const { createCaseMailbox } = require('../server/services/case-gmail');
+const { installOutreach, saveApproval, readOutreach, cancelPending, createOutreachWorker } = require('../server/services/case-outreach');
 
 function queuedCase(t, start) {
   const db = new DatabaseSync(':memory:');

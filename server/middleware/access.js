@@ -1,15 +1,17 @@
 const { createHash } = require('node:crypto');
-const { GSTIN } = require('./read-contract');
-const { OPEN_DEMO_USER, isOpenAuthMode } = require('./open-demo');
+const { GSTIN } = require('./read-cache');
+const { OPEN_DEMO_USER } = require('../config/open-demo');
+const { getAuthConfig } = require('../config/env');
+const { createRateLimiter } = require('./rate-limit');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
-const WINDOW = 60_000;
 
-function createAccess(config = process.env.ACCESS_USERS_JSON, mode = process.env.AUTH_MODE) {
-  const openMode = isOpenAuthMode(mode);
-  if (openMode && String(config || '').trim()) {
-    throw new Error('Cannot start with both AUTH_MODE=open and ACCESS_USERS_JSON configured.');
-  }
+function createAccess(configArg, modeArg) {
+  const hasExplicitArgs = arguments.length > 0;
+  const authConfig = hasExplicitArgs
+    ? getAuthConfig({ AUTH_MODE: modeArg, ACCESS_USERS_JSON: configArg })
+    : getAuthConfig();
+  const { openMode, accessUsersJson: config } = authConfig;
   const users = new Map();
   const owners = new Map();
   const namedFirms = new Set();
@@ -36,22 +38,8 @@ function createAccess(config = process.env.ACCESS_USERS_JSON, mode = process.env
     }
   }
 
-  let windowStart = 0;
-  const counters = new Map();
-  function limited(key, limit, res, now) {
-    if (now - windowStart >= WINDOW) {
-      counters.clear();
-      windowStart = now;
-    }
-    const count = (counters.get(key) || 0) + 1;
-    if (count > limit || (!counters.has(key) && counters.size >= 4096)) {
-      res.set('Retry-After', String(Math.max(1, Math.ceil((windowStart + WINDOW - now) / 1000))));
-      res.status(429).json({ error: 'Too many requests. Try again shortly.', code: 'RATE_LIMITED' });
-      return true;
-    }
-    counters.set(key, count);
-    return false;
-  }
+  const limitOpenOrToken = createRateLimiter(240, 4096);
+  const limitUnauthenticated = createRateLimiter(30, 4096);
 
   return (req, res, next) => {
     const route = req.path.toLowerCase().replace(/\/$/, '');
@@ -59,7 +47,7 @@ function createAccess(config = process.env.ACCESS_USERS_JSON, mode = process.env
     res.set('Cache-Control', 'no-store');
     const now = Date.now();
     if (openMode) {
-      if (limited('open:' + (req.socket?.remoteAddress || 'unknown'), 240, res, now)) return;
+      if (limitOpenOrToken('open:' + (req.socket?.remoteAddress || 'unknown'), res, 'Too many requests. Try again shortly.', now)) return;
       if (route === '/cache-stats' && !OPEN_DEMO_USER.admin) return forbidden(res);
       req.auth = OPEN_DEMO_USER;
       req.namedFirm = true;
@@ -72,11 +60,11 @@ function createAccess(config = process.env.ACCESS_USERS_JSON, mode = process.env
     const key = match && digest(match[1]);
     const user = key && users.get(key);
     if (!user) {
-      if (limited('ip:' + req.socket.remoteAddress, 30, res, now)) return;
+      if (limitUnauthenticated('ip:' + req.socket.remoteAddress, res, 'Too many requests. Try again shortly.', now)) return;
       res.set('WWW-Authenticate', 'Bearer');
       return res.status(401).json({ error: 'A valid access token is required.', code: 'AUTH_REQUIRED' });
     }
-    if (limited('token:' + key, 240, res, now)) return;
+    if (limitOpenOrToken('token:' + key, res, 'Too many requests. Try again shortly.', now)) return;
     if (route === '/cache-stats' && !user.admin) return forbidden(res);
     req.auth = user;
     req.namedFirm = namedFirms.has(user.tenant);

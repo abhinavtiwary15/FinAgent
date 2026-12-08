@@ -142,35 +142,47 @@ function buildPack(db, period, source, inputs, loadInputs) {
     : { payload, text, digest: createHash('sha256').update(text).digest('hex') };
 }
 
-function registerClosePackRoutes(routes, { handler, transaction, openPeriod, periodInputs, summarizeInputs, now }) {
+function createClosePackService({ transaction, openPeriod, periodInputs, summarizeInputs, now }) {
   function packFor(db, req, period) {
     const sources = periodInputs(req, [period.client_gstin + ':' + period.filing_period], true);
     return buildPack(db, period, sources, summarizeInputs(sources), keys => periodInputs(req, keys));
   }
 
-  const missing = res => res.status(404).json({ error: 'Close period or signed pack not found.' });
-  const unavailable = res => res.status(409).json({ error: 'Reconcile the latest register and statement before reviewing a pack.' });
-  const tooLarge = res => res.status(413).json({ error: 'The complete close pack exceeds the export limit.' });
+  const missing = { status: 404, body: { error: 'Close period or signed pack not found.' } };
+  const unavailable = { status: 409, body: { error: 'Reconcile the latest register and statement before reviewing a pack.' } };
+  const tooLarge = { status: 413, body: { error: 'The complete close pack exceeds the export limit.' } };
 
-  routes.get('/close-periods/:id/pack', handler((req, res) => {
+  function previewPack(req, periodId) {
     const result = transaction(db => {
-      const period = openPeriod(db, req, req.params.id);
+      const period = openPeriod(db, req, periodId);
       if (!period) return null;
-      return { pack: packFor(db, req, period), versions: packVersions(db, period.id),
-        can_sign: req.auth.case_role === 'ca' && period.reviewer_user_id === req.auth.user_id };
+      return {
+        pack: packFor(db, req, period),
+        versions: packVersions(db, period.id),
+        can_sign: req.auth.case_role === 'ca' && period.reviewer_user_id === req.auth.user_id,
+      };
     });
-    if (!result) return missing(res);
-    if (result.pack?.too_large) return tooLarge(res);
-    return res.json({ preview: result.pack?.payload ?? null, digest: result.pack?.digest ?? null,
-      versions: result.versions, can_sign: result.can_sign });
-  }));
+    if (!result) return missing;
+    if (result.pack?.too_large) return tooLarge;
+    return {
+      status: 200,
+      body: {
+        preview: result.pack?.payload ?? null,
+        digest: result.pack?.digest ?? null,
+        versions: result.versions,
+        can_sign: result.can_sign,
+      },
+    };
+  }
 
-  routes.post('/close-periods/:id/pack/sign', handler((req, res) => {
+  function signPack(req, periodId) {
     const { digest, disposition = '' } = req.body || {};
     if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
-        typeof disposition !== 'string' || disposition.length > 1000) return res.status(400).json({ error: 'A valid reviewed digest and disposition are required.' });
+        typeof disposition !== 'string' || disposition.length > 1000) {
+      return { status: 400, body: { error: 'A valid reviewed digest and disposition are required.' } };
+    }
     const result = transaction(db => {
-      const period = openPeriod(db, req, req.params.id);
+      const period = openPeriod(db, req, periodId);
       if (!period) return { status: 404 };
       if (req.auth.case_role !== 'ca' || req.auth.user_id !== period.reviewer_user_id) return { status: 403 };
       const pack = packFor(db, req, period);
@@ -183,7 +195,7 @@ function registerClosePackRoutes(routes, { handler, transaction, openPeriod, per
       if (pack.payload.unresolved.length && (!carry || !disposition.trim())) return { status: 422 };
       const signedAt = new Date(now()).toISOString();
       const version = (latest?.version ?? 0) + 1;
-      db.prepare(`INSERT INTO close_packs VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(period.id, version, digest,
+      db.prepare('INSERT INTO close_packs VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(period.id, version, digest,
         req.auth.user_id, signedAt, disposition.trim(), carry, pack.text);
       if (carry) {
         db.prepare(`INSERT INTO close_periods (id, tenant, client_gstin, filing_period, created_at)
@@ -201,27 +213,40 @@ function registerClosePackRoutes(routes, { handler, transaction, openPeriod, per
       }
       return { status: 201, receipt: packVersions(db, period.id)[0] };
     });
-    if (result.status === 404) return missing(res);
-    if (result.status === 409) return unavailable(res);
-    if (result.status === 413) return tooLarge(res);
-    if (!result.receipt) return res.status(result.status).json({ error: ({
-      403: 'Only the assigned CA reviewer can sign the pack.', 412: 'Inputs or case history changed. Review the latest pack.',
-      422: 'Explain how the outstanding work will carry into the next filing period.',
-    })[result.status] });
-    return res.status(result.status).json(result.receipt);
-  }));
+    if (result.status === 404) return missing;
+    if (result.status === 409) return unavailable;
+    if (result.status === 413) return tooLarge;
+    if (!result.receipt) {
+      return {
+        status: result.status,
+        body: {
+          error: ({
+            403: 'Only the assigned CA reviewer can sign the pack.',
+            412: 'Inputs or case history changed. Review the latest pack.',
+            422: 'Explain how the outstanding work will carry into the next filing period.',
+          })[result.status],
+        },
+      };
+    }
+    return { status: result.status, body: result.receipt };
+  }
 
-  routes.get('/close-periods/:id/pack/:version', handler((req, res) => {
-    if (!/^[1-9]\d{0,8}$/.test(req.params.version)) return missing(res);
+  function readPackVersion(req, periodId, version) {
+    if (!/^[1-9]\d{0,8}$/.test(version)) return missing;
     const result = transaction(db => {
-      const period = openPeriod(db, req, req.params.id);
+      const period = openPeriod(db, req, periodId);
       return period && db.prepare(`SELECT version, digest, signer, signed_at, disposition, carry_period, payload
-        FROM close_packs WHERE period_id = ? AND version = ?`).get(period.id, Number(req.params.version));
+        FROM close_packs WHERE period_id = ? AND version = ?`).get(period.id, Number(version));
     });
-    if (!result) return missing(res);
-    res.attachment('FinAgent-close-' + req.params.id + '-v' + result.version + '.json');
-    return res.json({ ...result, payload: JSON.parse(result.payload) });
-  }));
+    if (!result) return missing;
+    return {
+      status: 200,
+      attachment: 'FinAgent-close-' + periodId + '-v' + result.version + '.json',
+      body: { ...result, payload: JSON.parse(result.payload) },
+    };
+  }
+
+  return { previewPack, signPack, readPackVersion };
 }
 
-module.exports = { installClosePacks, registerClosePackRoutes, packVersions, carriedInto, currentInputPair, matchesCurrentInputs };
+module.exports = { installClosePacks, createClosePackService, packVersions, carriedInto, currentInputPair, matchesCurrentInputs };

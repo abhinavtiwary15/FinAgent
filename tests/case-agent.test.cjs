@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { runCaseAgent } = require('../server/case-agent');
+const { runCaseAgent } = require('../server/services/case-agent');
 
 test('case agent rejects out-of-scope calls and uses an evidence-based fallback', async () => {
   const input = {

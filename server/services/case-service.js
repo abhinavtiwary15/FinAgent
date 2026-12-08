@@ -1,16 +1,18 @@
 const { createHash, randomUUID } = require('node:crypto');
-const { existsSync, mkdirSync } = require('node:fs');
-const path = require('node:path');
-const { reconciliation_risk_ranked } = require('./view-contract.json');
-const { installOutreach, parseApproval, readOutreach, cancelPending, saveApproval, createOutreachWorker } = require('./case-outreach');
+const { reconciliation_risk_ranked } = require('../config/view-contract.json');
+const { isDemoMode, isVercel } = require('../config/env');
+const { openCaseStore } = require('../stores/case-store');
+const { installOutreach, parseApproval, readOutreach, cancelPending, saveApproval } = require('./case-outreach');
 const { runCaseAgent, outreachObservation } = require('./case-agent');
-const { installFirmClose, registerFirmCloseRoutes } = require('./firm-close');
-const { currentInputPair, matchesCurrentInputs } = require('./close-pack');
-const { installFirmMemory, readMemory, registerFirmMemoryRoute } = require('./firm-memory');
+const { installFirmClose, createFirmCloseService, summarizeInputs } = require('./firm-close');
+const { installClosePacks, createClosePackService, currentInputPair, matchesCurrentInputs } = require('./close-pack');
+const { installClientIntake, createIntakeService } = require('./client-intake');
+const { installFirmMemory, readMemory, recordFirmMemory } = require('./firm-memory');
 const { installCaseEvents, recordCaseEvent, recentCaseEvents } = require('./case-events');
+const { createCaseBackgroundWorker } = require('../workers/outreach-worker');
 
 const reconciliationId = /^[a-f0-9]{64}$/;
-const caseId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const caseId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[0-9a-f]{12}$/;
 const verified = record => record.mismatch_type === 'CLEAN_MATCH' && Boolean(record.invoice_id && record.gstr2b_id);
 const filingPeriod = record => record.local_filing_period || record.filing_period || record.pr_invoice_date?.slice(0, 7) || null;
 const optionalEvidence = ['flag_type', 'duplicate_anchor', 'case_resolution', 'canonical_reconciliation_id'];
@@ -21,91 +23,26 @@ const snapshot = record => JSON.stringify(fields.filter(field =>
 const outreachTypes = new Set(['MISSING_IN_2B', 'AMOUNT_MISMATCH', 'TIMING_DIFFERENCE']);
 const EVIDENCE_POLL_MS = 300_000;
 
-function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, periodInputs, vendorHistory, dataDir, demoMode, mailbox, intake,
+function createCaseService({ findInvoice, localRows, hasStatement, periodInputs, vendorHistory, dataDir, demoMode = isDemoMode, mailbox, intake,
   chooseCaseTool, fixturePlanner, now = Date.now }) {
-  let db;
-  const directory = process.env.DECISIONFORGE_CASE_DIR || path.join(dataDir, 'local-cases');
-  const database = path.join(directory, 'cases.sqlite');
+  const caseStore = openCaseStore({
+    dataDir,
+    installers: [installOutreach, installFirmClose, installFirmMemory, installCaseEvents],
+  });
+  const { store, transaction, hasDatabase } = caseStore;
   const investigations = new Set();
   const clientScope = 'tenant = ? AND client_gstin IN (SELECT value FROM json_each(?))';
   const scope = req => [req.auth.tenant, JSON.stringify(req.auth.clients)];
-  const missing = res => res.status(404).json({ error: 'Case or reconciliation record not found.', code: 'CASE_NOT_FOUND' });
-  const stale = res => res.status(409).json({ error: 'Case evidence changed. Reload the case.', code: 'CASE_EVIDENCE_CHANGED' });
-  const localPending = res => res.status(409).json({
-    error: 'Current local evidence is unavailable for this invoice. Check the latest imports before continuing.',
-    code: 'CASE_LOCAL_EVIDENCE_UNAVAILABLE',
-  });
 
-  function store() {
-    if (db) return db;
-    const { DatabaseSync } = require('node:sqlite');
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const connection = new DatabaseSync(database);
-    try {
-      connection.exec(`
-        PRAGMA foreign_keys = ON;
-        PRAGMA busy_timeout = 500;
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = FULL;
-        CREATE TABLE IF NOT EXISTS close_periods (
-          id TEXT PRIMARY KEY, tenant TEXT NOT NULL, client_gstin TEXT NOT NULL,
-          filing_period TEXT NOT NULL, created_at TEXT NOT NULL,
-          UNIQUE (tenant, client_gstin, filing_period)
-        );
-        CREATE TABLE IF NOT EXISTS cases (
-          id TEXT PRIMARY KEY, tenant TEXT NOT NULL, client_gstin TEXT NOT NULL,
-          reconciliation_id TEXT NOT NULL, filing_period TEXT, owner_user_id TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          UNIQUE (tenant, client_gstin, reconciliation_id)
-        );
-        CREATE TABLE IF NOT EXISTS case_evidence (
-          case_id TEXT NOT NULL REFERENCES cases(id), version INTEGER NOT NULL,
-          fingerprint TEXT NOT NULL, event TEXT NOT NULL, actor_user_id TEXT NOT NULL,
-          captured_at TEXT NOT NULL, record TEXT NOT NULL,
-          PRIMARY KEY (case_id, version)
-        );
-        CREATE TABLE IF NOT EXISTS case_signoffs (
-          case_id TEXT NOT NULL, evidence_version INTEGER NOT NULL,
-          actor_user_id TEXT NOT NULL, signed_at TEXT NOT NULL,
-          PRIMARY KEY (case_id, evidence_version),
-          FOREIGN KEY (case_id, evidence_version) REFERENCES case_evidence(case_id, version)
-        );
-        CREATE INDEX IF NOT EXISTS case_evidence_reconciliation
-          ON case_evidence(json_extract(record, '$.reconciliation_id'));
-        CREATE TABLE IF NOT EXISTS case_agent_runs (
-          id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
-          evidence_version INTEGER NOT NULL, observed_hash TEXT NOT NULL,
-          started_at INTEGER NOT NULL, result TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS case_agent_latest ON case_agent_runs (case_id, started_at DESC);
-        CREATE TABLE IF NOT EXISTS case_agent_waits (
-          case_id TEXT PRIMARY KEY REFERENCES cases(id), due_at INTEGER NOT NULL, wake_reply_id TEXT
-        );
-      `);
-      installOutreach(connection);
-      installFirmClose(connection);
-      installFirmMemory(connection);
-      installCaseEvents(connection);
-    } catch (err) {
-      connection.close();
-      throw err;
-    }
-    db = connection;
-    return db;
-  }
-
-  function transaction(run) {
-    const connection = store();
-    connection.exec('BEGIN IMMEDIATE');
-    try {
-      const result = run(connection);
-      connection.exec('COMMIT');
-      return result;
-    } catch (err) {
-      connection.exec('ROLLBACK');
-      throw err;
-    }
-  }
+  const missingResponse = { status: 404, body: { error: 'Case or reconciliation record not found.', code: 'CASE_NOT_FOUND' } };
+  const staleResponse = { status: 409, body: { error: 'Case evidence changed. Reload the case.', code: 'CASE_EVIDENCE_CHANGED' } };
+  const localPendingResponse = {
+    status: 409,
+    body: {
+      error: 'Current local evidence is unavailable for this invoice. Check the latest imports before continuing.',
+      code: 'CASE_LOCAL_EVIDENCE_UNAVAILABLE',
+    },
+  };
 
   function readCase(connection, req, id) {
     return connection.prepare(`SELECT id, client_gstin, reconciliation_id, filing_period, owner_user_id, created_at,
@@ -113,6 +50,8 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
         AND filing_period = cases.filing_period) AS close_period_id
       FROM cases WHERE id = ? AND ${clientScope}`).get(id, ...scope(req));
   }
+
+  let firmClose;
 
   function withEvidence(connection, req, row) {
     const evidence = connection.prepare(`SELECT version, event, actor_user_id, captured_at, record
@@ -122,16 +61,32 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
       FROM case_signoffs WHERE case_id = ? ORDER BY evidence_version`).all(row.id);
     const latest = evidence.at(-1);
     let status = 'open';
-    if (verified(latest.record)) status = signoffs.at(-1)?.evidence_version === latest.version
-      ? 'closed' : 'awaiting_ca_signoff';
+    if (verified(latest.record)) status = signoffs.at(-1)?.evidence_version === latest.version ? 'closed' : 'awaiting_ca_signoff';
     const duplicateEvidenceStale = latest.record.case_resolution === 'duplicate_removed' &&
       !matchesCurrentInputs(latest.record, currentInputPair(periodInputs(req, [row.client_gstin + ':' + row.filing_period])));
     if (duplicateEvidenceStale) status = 'open';
     const run = latestRun(connection, row.id);
-    return { ...row, status, evidence_version: latest.version, evidence, signoffs, handoffs: firmClose.caseHandoffs(connection, row.id),
-      timeline: recentCaseEvents(connection, row.id), duplicate_evidence_stale: duplicateEvidenceStale,
+    return {
+      ...row,
+      status,
+      evidence_version: latest.version,
+      evidence,
+      signoffs,
+      handoffs: firmClose.caseHandoffs(connection, row.id),
+      timeline: recentCaseEvents(connection, row.id),
+      duplicate_evidence_stale: duplicateEvidenceStale,
       investigation: run && { ...JSON.parse(run.result), id: run.id, evidence_version: run.evidence_version },
-      ...(mailbox && { outreach: readOutreach(connection, row.id) }) };
+      ...(mailbox && { outreach: readOutreach(connection, row.id) }),
+    };
+  }
+
+  function findCase(req, id) {
+    const connection = store();
+    const match = connection.prepare(`SELECT id FROM cases WHERE reconciliation_id = ? AND ${clientScope}`)
+      .get(id, ...scope(req)) ?? connection.prepare(`SELECT DISTINCT c.id FROM case_evidence e JOIN cases c ON e.case_id = c.id
+        WHERE json_extract(e.record, '$.reconciliation_id') = ? AND c.tenant = ?
+        AND c.client_gstin IN (SELECT value FROM json_each(?)) LIMIT 1`).get(id, ...scope(req));
+    return match ? readCase(connection, req, match.id) : null;
   }
 
   function appendEvidence(connection, req, id, version, invoice) {
@@ -161,8 +116,7 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
   }
 
   function recordedEvidence(connection, id, version) {
-    return JSON.parse(connection.prepare('SELECT record FROM case_evidence WHERE case_id = ? AND version = ?')
-      .get(id, version).record);
+    return JSON.parse(connection.prepare('SELECT record FROM case_evidence WHERE case_id = ? AND version = ?').get(id, version).record);
   }
 
   function localInvoiceGroup(req, client, period, invoice) {
@@ -227,15 +181,6 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
       ORDER BY started_at DESC, rowid DESC LIMIT 1`).get(id) || null;
   }
 
-  function findCase(req, id) {
-    const connection = store();
-    const match = connection.prepare(`SELECT id FROM cases WHERE reconciliation_id = ? AND ${clientScope}`)
-      .get(id, ...scope(req)) ?? connection.prepare(`SELECT DISTINCT c.id FROM case_evidence e JOIN cases c ON e.case_id = c.id
-        WHERE json_extract(e.record, '$.reconciliation_id') = ? AND c.tenant = ?
-        AND c.client_gstin IN (SELECT value FROM json_each(?)) LIMIT 1`).get(id, ...scope(req));
-    return match ? readCase(connection, req, match.id) : null;
-  }
-
   function findReplacementCase(connection, req, invoice) {
     if (invoice.data_source !== 'imported_locally' || !verified(invoice)) return null;
     const rows = connection.prepare(`SELECT c.id, c.client_gstin, c.filing_period, e.record
@@ -253,19 +198,22 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
   function responseBody(req, row) {
     const connection = store();
     const result = withEvidence(connection, req, row);
-    return { ...result, can_sign_off: req.auth.case_role === 'ca',
-      memory: readMemory(connection, req.auth.tenant, row.client_gstin, result.evidence.at(-1).record) };
+    return {
+      ...result,
+      can_sign_off: req.auth.case_role === 'ca',
+      memory: readMemory(connection, req.auth.tenant, row.client_gstin, result.evidence.at(-1).record),
+    };
   }
 
   function handler(run) {
     return async (req, res) => {
-      if (!req.auth.user_id) return res.status(403).json({
-        error: 'Case access requires a named user.', code: 'CASE_USER_REQUIRED',
-      });
-      if (demoMode() || process.env.VERCEL) return res.status(503).json({
-        error: 'Durable case storage is unavailable in this deployment.', code: 'CASE_STORAGE_UNAVAILABLE',
-      });
-      if (req.params.id && !caseId.test(req.params.id)) return missing(res);
+      if (!req.auth.user_id) {
+        return res.status(403).json({ error: 'Case access requires a named user.', code: 'CASE_USER_REQUIRED' });
+      }
+      if (demoMode() || isVercel()) {
+        return res.status(503).json({ error: 'Durable case storage is unavailable in this deployment.', code: 'CASE_STORAGE_UNAVAILABLE' });
+      }
+      if (req.params.id && !caseId.test(req.params.id)) return res.status(404).json(missingResponse.body);
       try {
         await run(req, res);
       } catch {
@@ -274,30 +222,43 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
     };
   }
 
-  const firmClose = registerFirmCloseRoutes(routes, { handler, store, transaction, readCase, periodInputs, responseBody, intake, now });
-  registerFirmMemoryRoute(routes, { handler, transaction, readCase, responseBody, now });
+  firmClose = createFirmCloseService({ transaction, readCase, periodInputs, responseBody, now });
+  const closePack = createClosePackService({
+    transaction,
+    openPeriod: firmClose.openPeriod,
+    periodInputs,
+    summarizeInputs,
+    now,
+  });
+  const clientIntake = createIntakeService({
+    store,
+    transaction,
+    openPeriod: firmClose.openPeriod,
+    ...intake,
+    now,
+  });
 
-  routes.post('/cases', handler(async (req, res) => {
+  async function openOrFindCase(req) {
     const id = req.body?.reconciliation_id;
-    if (typeof id !== 'string' || !reconciliationId.test(id)) return res.status(400).json({
-      error: 'A valid reconciliation_id is required.', code: 'INVALID_RECONCILIATION_ID',
-    });
+    if (typeof id !== 'string' || !reconciliationId.test(id)) {
+      return { status: 400, body: { error: 'A valid reconciliation_id is required.', code: 'INVALID_RECONCILIATION_ID' } };
+    }
     const existing = findCase(req, id);
-    if (existing) return res.json(responseBody(req, existing));
+    if (existing) return { status: 200, body: responseBody(req, existing) };
     const invoice = await findInvoice(req, id, { includeQuality: true });
-    if (!invoice || !req.auth.clients.includes(invoice.client_gstin)) return missing(res);
+    if (!invoice || !req.auth.clients.includes(invoice.client_gstin)) return missingResponse;
     const result = transaction(connection => {
       const linked = findCase(req, id) || findReplacementCase(connection, req, invoice);
       if (linked) return { created: false, body: responseBody(req, linked) };
       const proposed = randomUUID();
       const key = [req.auth.tenant, invoice.client_gstin, id];
       const period = filingPeriod(invoice);
-      const now = new Date().toISOString();
+      const createdAt = new Date().toISOString();
       if (/^\d{4}-(0[1-9]|1[0-2])$/.test(period ?? '')) {
         const periodId = randomUUID();
         const createdPeriod = connection.prepare(`INSERT INTO close_periods (id, tenant, client_gstin, filing_period, created_at)
           VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant, client_gstin, filing_period) DO NOTHING`)
-          .run(periodId, req.auth.tenant, invoice.client_gstin, period, now);
+          .run(periodId, req.auth.tenant, invoice.client_gstin, period, createdAt);
         if (createdPeriod.changes === 1 && req.auth.case_role === 'ca') {
           const [year, mon] = period.split('-').map(Number);
           const due = mon === 12 ? `${year + 1}-01-20` : `${year}-${String(mon + 1).padStart(2, '0')}-20`;
@@ -309,46 +270,44 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
       const insert = connection.prepare(`INSERT INTO cases
         (id, tenant, client_gstin, reconciliation_id, filing_period, owner_user_id, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tenant, client_gstin, reconciliation_id) DO NOTHING`)
-        .run(proposed, ...key, period, req.auth.user_id, now);
+        .run(proposed, ...key, period, req.auth.user_id, createdAt);
       const created = insert.changes === 1;
       if (created) appendEvidence(connection, req, proposed, 1, identifyDuplicate(req, invoice));
-      const row = connection.prepare('SELECT id FROM cases WHERE tenant = ? AND client_gstin = ? AND reconciliation_id = ?')
-        .get(...key);
+      const row = connection.prepare('SELECT id FROM cases WHERE tenant = ? AND client_gstin = ? AND reconciliation_id = ?').get(...key);
       return { created, body: responseBody(req, readCase(connection, req, row.id)) };
     });
-    return res.status(result.created ? 201 : 200).json(result.body);
-  }));
+    return { status: result.created ? 201 : 200, body: result.body };
+  }
 
-  routes.get('/cases', handler((req, res) => {
+  function getCaseByReconciliation(req) {
     const id = req.query.reconciliation_id;
-    if (typeof id !== 'string' || !reconciliationId.test(id)) return res.status(400).json({
-      error: 'A valid reconciliation_id is required.', code: 'INVALID_RECONCILIATION_ID',
-    });
+    if (typeof id !== 'string' || !reconciliationId.test(id)) {
+      return { status: 400, body: { error: 'A valid reconciliation_id is required.', code: 'INVALID_RECONCILIATION_ID' } };
+    }
     const row = findCase(req, id);
-    return row ? res.json(responseBody(req, row)) : missing(res);
-  }));
+    return row ? { status: 200, body: responseBody(req, row) } : missingResponse;
+  }
 
-  routes.get('/cases/:id', handler((req, res) => {
-    const row = readCase(store(), req, req.params.id);
-    return row ? res.json(responseBody(req, row)) : missing(res);
-  }));
+  function getCaseById(req, id) {
+    const row = readCase(store(), req, id);
+    return row ? { status: 200, body: responseBody(req, row) } : missingResponse;
+  }
 
-  async function updateEvidence(req, res, sign = false) {
+  async function updateEvidence(req, id, sign = false) {
     const expected = req.body?.expected_version;
-    if (!Number.isSafeInteger(expected) || expected < 1) return res.status(400).json({
-      error: 'A valid expected_version is required.', code: 'INVALID_EVIDENCE_VERSION',
-    });
-    const row = readCase(store(), req, req.params.id);
-    if (!row) return missing(res);
-    if (sign && req.auth.case_role !== 'ca') return res.status(403).json({
-      error: 'Case sign-off requires a CA.', code: 'CASE_SIGNOFF_FORBIDDEN',
-    });
-    if (currentVersion(store(), row.id) !== expected) return stale(res);
+    if (!Number.isSafeInteger(expected) || expected < 1) {
+      return { status: 400, body: { error: 'A valid expected_version is required.', code: 'INVALID_EVIDENCE_VERSION' } };
+    }
+    const row = readCase(store(), req, id);
+    if (!row) return missingResponse;
+    if (sign && req.auth.case_role !== 'ca') {
+      return { status: 403, body: { error: 'Case sign-off requires a CA.', code: 'CASE_SIGNOFF_FORBIDDEN' } };
+    }
+    if (currentVersion(store(), row.id) !== expected) return staleResponse;
     const previous = recordedEvidence(store(), row.id, expected);
     const invoice = await caseInvoice(req, row, previous);
-    if (!invoice && previous.data_source === 'imported_locally') return localPending(res);
-    if (!invoice || invoice.client_gstin !== row.client_gstin ||
-        filingPeriod(invoice) !== row.filing_period) return missing(res);
+    if (!invoice && previous.data_source === 'imported_locally') return localPendingResponse;
+    if (!invoice || invoice.client_gstin !== row.client_gstin || filingPeriod(invoice) !== row.filing_period) return missingResponse;
     const result = transaction(connection => {
       if (currentVersion(connection, row.id) !== expected) return null;
       if (appendEvidence(connection, req, row.id, expected + 1, invoice) === false) return null;
@@ -362,14 +321,14 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
       }
       return responseBody(req, readCase(connection, req, row.id));
     });
-    if (result?.unverified) return res.status(422).json({
-      error: 'The invoice needs a verified clean match before it can be signed off.', code: 'CASE_NOT_VERIFIED',
-    });
-    return result ? res.json(result) : stale(res);
+    if (result?.unverified) {
+      return {
+        status: 422,
+        body: { error: 'The invoice needs a verified clean match before it can be signed off.', code: 'CASE_NOT_VERIFIED' },
+      };
+    }
+    return result ? { status: 200, body: result } : staleResponse;
   }
-
-  routes.post('/cases/:id/evidence', handler((req, res) => updateEvidence(req, res)));
-  routes.post('/cases/:id/sign-off', handler((req, res) => updateEvidence(req, res, true)));
 
   async function currentOutreachEvidence(req, row, expected) {
     const latest = store().prepare('SELECT record FROM case_evidence WHERE case_id = ? AND version = ?').get(row.id, expected);
@@ -381,18 +340,18 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
       snapshot(invoice) === snapshot(previous) && await hasStatement(req, invoice, row.filing_period);
   }
 
-  routes.post('/cases/:id/outreach', handler(async (req, res) => {
-    const row = readCase(store(), req, req.params.id);
-    if (!row) return missing(res);
-    if (req.auth.case_role !== 'ca') return res.status(403).json({ error: 'Outreach approval requires a CA.' });
-    if (!mailbox) return res.status(503).json({ error: 'The firm mailbox is unavailable.' });
+  async function approveOutreach(req, id) {
+    const row = readCase(store(), req, id);
+    if (!row) return missingResponse;
+    if (req.auth.case_role !== 'ca') return { status: 403, body: { error: 'Outreach approval requires a CA.' } };
+    if (!mailbox) return { status: 503, body: { error: 'The firm mailbox is unavailable.' } };
     const approval = parseApproval(req.body, now());
     if (!approval || !mailbox.allows(req.auth.tenant, approval.recipient)) {
-      return res.status(400).json({ error: 'A permitted test recipient, two messages, and a future reminder time are required.' });
+      return { status: 400, body: { error: 'A permitted test recipient, two messages, and a future reminder time are required.' } };
     }
-    if (currentVersion(store(), row.id) !== approval.expected_version) return stale(res);
+    if (currentVersion(store(), row.id) !== approval.expected_version) return staleResponse;
     if (!await currentOutreachEvidence(req, row, approval.expected_version)) {
-      return res.status(422).json({ error: 'Review current evidence and confirm coverage for this filing period before approving outreach.' });
+      return { status: 422, body: { error: 'Review current evidence and confirm coverage for this filing period before approving outreach.' } };
     }
     const result = transaction(connection => {
       if (currentVersion(connection, row.id) !== approval.expected_version) return null;
@@ -402,20 +361,15 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
       connection.prepare('INSERT INTO outreach_contact_versions VALUES (?, ?)').run(row.id, contact?.revision ?? 0);
       return responseBody(req, row);
     });
-    if (result?.contactChanged) return res.status(422).json({ error: 'Use the currently approved supplier contact.' });
-    if (result === false) return res.status(409).json({ error: 'This case already has an outreach approval.' });
-    return result ? res.status(201).json(result) : stale(res);
-  }));
-
-  function queueEvidenceCheck(connection, id, deadline) {
-    connection.prepare(`INSERT INTO case_agent_waits (case_id, due_at) VALUES (?, ?)
-      ON CONFLICT (case_id) DO UPDATE SET due_at = MIN(case_agent_waits.due_at, excluded.due_at)`).run(id, deadline);
+    if (result?.contactChanged) return { status: 422, body: { error: 'Use the currently approved supplier contact.' } };
+    if (result === false) return { status: 409, body: { error: 'This case already has an outreach approval.' } };
+    return result ? { status: 201, body: result } : staleResponse;
   }
 
-  routes.post('/cases/:id/outreach/withdraw', handler((req, res) => {
-    const row = readCase(store(), req, req.params.id);
-    if (!row) return missing(res);
-    if (req.auth.case_role !== 'ca') return res.status(403).json({ error: 'Withdrawing outreach requires a CA.' });
+  function withdrawOutreach(req, id) {
+    const row = readCase(store(), req, id);
+    if (!row) return missingResponse;
+    if (req.auth.case_role !== 'ca') return { status: 403, body: { error: 'Withdrawing outreach requires a CA.' } };
     const result = transaction(connection => {
       const withdrawn = connection.prepare('UPDATE case_outreach SET withdrawn_at = ?, next_poll_at = NULL WHERE case_id = ? AND withdrawn_at IS NULL')
         .run(now(), row.id);
@@ -423,8 +377,13 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
       cancelPending(connection, row.id, now(), 'approval_withdrawn');
       return responseBody(req, row);
     });
-    return res.json(result);
-  }));
+    return { status: 200, body: result };
+  }
+
+  function queueEvidenceCheck(connection, id, deadline) {
+    connection.prepare(`INSERT INTO case_agent_waits (case_id, due_at) VALUES (?, ?)
+      ON CONFLICT (case_id) DO UPDATE SET due_at = MIN(case_agent_waits.due_at, excluded.due_at)`).run(id, deadline);
+  }
 
   function readPriorPeriodStatus(connection, req, row, invoice) {
     const invNum = String(invoice?.invoice_number || '').trim().toUpperCase();
@@ -526,101 +485,80 @@ function registerCaseRoutes(routes, { findInvoice, localRows, hasStatement, peri
     });
   }
 
-  routes.post('/cases/:id/investigate', handler(async (req, res) => {
-    const row = readCase(store(), req, req.params.id);
-    if (!row) return missing(res);
+  async function runInvestigation(req, id) {
+    const row = readCase(store(), req, id);
+    if (!row) return missingResponse;
     if (investigations.has(row.id) || investigations.size >= 4) {
-      return res.status(409).json({ error: 'An investigation is already running. Reload the case shortly.' });
+      return { status: 409, body: { error: 'An investigation is already running. Reload the case shortly.' } };
     }
     investigations.add(row.id);
     try {
       const result = await investigate(req, row);
-      if (result?.localPending) return localPending(res);
-      return result ? res.json(result) : stale(res);
+      if (result?.localPending) return localPendingResponse;
+      return result ? { status: 200, body: result } : staleResponse;
     } finally {
       investigations.delete(row.id);
     }
-  }));
+  }
 
-  const worker = createOutreachWorker({
-    store, transaction, mailbox, now,
-    onFirstDelivery: (connection, id) => queueEvidenceCheck(connection, id, now() + EVIDENCE_POLL_MS),
-    checkEvidence: async job => {
-      if (!await currentOutreachEvidence({ auth: { tenant: job.tenant, clients: [job.client_gstin] } },
-        { ...job, id: job.case_id }, job.evidence_version)) return false;
-      const db = store();
-      const { record } = db.prepare('SELECT record FROM case_evidence WHERE case_id = ? AND version = ?')
-        .get(job.case_id, job.evidence_version);
-      const { contact } = readMemory(db, job.tenant, job.client_gstin, JSON.parse(record));
-      const approved = db.prepare('SELECT contact_revision FROM outreach_contact_versions WHERE case_id = ?').get(job.case_id);
-      return (contact?.revision ?? 0) === (approved?.contact_revision ?? 0) && (!contact || (contact.active && contact.value === job.recipient));
-    },
+  const worker = createCaseBackgroundWorker({
+    store,
+    transaction,
+    mailbox,
+    now,
+    evidencePollMs: EVIDENCE_POLL_MS,
+    queueEvidenceCheck,
+    currentOutreachEvidence,
+    readMemory,
+    investigate,
+    investigations,
+    demoMode,
+    isVercel,
   });
-  let ticking = false;
-  return { checkStorage: store, queueLocalEvidence(tenant, client, period) {
-    if (!db && !existsSync(database)) return;
-    store().prepare(`INSERT INTO case_agent_waits (case_id, due_at)
-      SELECT c.id, ? FROM cases c JOIN case_evidence e ON e.case_id = c.id
-        AND e.version = (SELECT MAX(version) FROM case_evidence WHERE case_id = c.id)
-      WHERE c.tenant = ? AND c.client_gstin = ? AND c.filing_period = ?
-        AND json_extract(e.record, '$.data_source') = 'imported_locally'
-      ON CONFLICT (case_id) DO UPDATE SET due_at = MIN(case_agent_waits.due_at, excluded.due_at)`)
-      .run(now(), tenant, client, period);
-  }, archivedEvidence(req, id) {
-    if (!req.auth.user_id || demoMode() || process.env.VERCEL || (!db && !existsSync(database))) return null;
-    const row = findCase(req, id);
-    if (!row) return null;
-    const found = store().prepare(`SELECT record FROM case_evidence WHERE case_id = ?
-      AND json_extract(record, '$.reconciliation_id') = ?
-      AND (json_extract(record, '$.flag_type') = 'UNKNOWN_AMOUNT' OR json_extract(record, '$.mismatch_type') = 'DUPLICATE_CLAIM')
-      ORDER BY version DESC LIMIT 1`).get(row.id, id);
-    return found ? { ...JSON.parse(found.record), case_evidence_archived: true } : null;
-  }, async tick() {
-    if (ticking || demoMode() || process.env.VERCEL) return;
-    ticking = true;
-    try {
-      await worker.tick();
-      const row = transaction(connection => {
-        connection.exec(`INSERT INTO case_agent_waits (case_id, due_at, wake_reply_id)
-          SELECT case_id, replied_at, reply_id FROM case_outreach WHERE reply_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM case_agent_runs r WHERE r.case_id = case_outreach.case_id
-            AND r.started_at >= case_outreach.replied_at)
-          ON CONFLICT (case_id) DO UPDATE SET due_at = MIN(case_agent_waits.due_at, excluded.due_at),
-            wake_reply_id = excluded.wake_reply_id WHERE case_agent_waits.wake_reply_id IS NOT excluded.wake_reply_id`);
-        const pending = connection.prepare(`SELECT cases.* FROM cases JOIN case_agent_waits w ON w.case_id = cases.id
-          WHERE w.due_at <= ? ORDER BY w.due_at LIMIT 1`).get(now());
-        if (pending) connection.prepare('UPDATE case_agent_waits SET due_at = ? WHERE case_id = ?').run(now() + EVIDENCE_POLL_MS, pending.id);
-        return pending;
-      });
-      if (!row || investigations.has(row.id) || investigations.size >= 4) return;
-      investigations.add(row.id);
-      try {
-        await investigate({ auth: { tenant: row.tenant, clients: [row.client_gstin], user_id: 'system:case-agent' } }, row, true);
-      } finally {
-        investigations.delete(row.id);
-      }
-    } finally {
-      ticking = false;
-    }
-  }, reset() {
-    if (!db && !existsSync(database)) return;
-    transaction(connection => {
-      for (const table of [
-        'case_events', 'case_outbox', 'outreach_contact_versions', 'case_outreach',
-        'case_agent_runs', 'case_agent_waits', 'case_signoffs', 'case_evidence',
-        'close_handoffs', 'close_packs', 'client_intake_requests', 'close_assignments',
-        'firm_memory_versions', 'cases', 'close_periods',
-      ]) {
-        connection.exec(`DELETE FROM ${table}`);
-      }
-    });
-    investigations.clear();
-  }, close() {
-    if (db) {
-      db.close();
-      db = null;
-    }
-  } };
+
+  return {
+    handler,
+    firmClose,
+    closePack,
+    clientIntake,
+    recordMemory(req, id) {
+      return recordFirmMemory({ req, caseId: id, transaction, readCase, responseBody, now });
+    },
+    openOrFindCase,
+    getCaseByReconciliation,
+    getCaseById,
+    updateEvidence,
+    approveOutreach,
+    withdrawOutreach,
+    runInvestigation,
+    checkStorage: store,
+    queueLocalEvidence(tenant, client, period) {
+      if (!hasDatabase()) return;
+      store().prepare(`INSERT INTO case_agent_waits (case_id, due_at)
+        SELECT c.id, ? FROM cases c JOIN case_evidence e ON e.case_id = c.id
+          AND e.version = (SELECT MAX(version) FROM case_evidence WHERE case_id = c.id)
+        WHERE c.tenant = ? AND c.client_gstin = ? AND c.filing_period = ?
+          AND json_extract(e.record, '$.data_source') = 'imported_locally'
+        ON CONFLICT (case_id) DO UPDATE SET due_at = MIN(case_agent_waits.due_at, excluded.due_at)`)
+        .run(now(), tenant, client, period);
+    },
+    archivedEvidence(req, id) {
+      if (!req.auth.user_id || demoMode() || isVercel() || !hasDatabase()) return null;
+      const row = findCase(req, id);
+      if (!row) return null;
+      const found = store().prepare(`SELECT record FROM case_evidence WHERE case_id = ?
+        AND json_extract(record, '$.reconciliation_id') = ?
+        AND (json_extract(record, '$.flag_type') = 'UNKNOWN_AMOUNT' OR json_extract(record, '$.mismatch_type') = 'DUPLICATE_CLAIM')
+        ORDER BY version DESC LIMIT 1`).get(row.id, id);
+      return found ? { ...JSON.parse(found.record), case_evidence_archived: true } : null;
+    },
+    tick: worker.tick,
+    reset() {
+      caseStore.reset();
+      investigations.clear();
+    },
+    close: caseStore.close,
+  };
 }
 
-module.exports = { registerCaseRoutes };
+module.exports = { createCaseService };

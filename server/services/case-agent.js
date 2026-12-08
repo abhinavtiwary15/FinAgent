@@ -1,4 +1,4 @@
-const { requestGemini, geminiConfigured, getTemplate } = require('../pipeline/aiService');
+const { requestGemini, geminiConfigured, getTemplate } = require('../../pipeline/aiService');
 
 const MAX_STEPS = 5;
 const READ_ONLY_TOOLS = [

@@ -1,7 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDemoMode } = require('../config/env');
 
-const demoMode = () => process.env.DEMO_MODE === 'true';
+const demoMode = () => isDemoMode();
 
 function tagDemoResponses(req, res, next) {
   if (!demoMode()) return next();
@@ -27,7 +28,7 @@ function unavailable(res) {
 
 function benchmark(req, res) {
   try {
-    const file = path.resolve(__dirname, '../data/benchmark_results.csv');
+    const file = path.resolve(__dirname, '../../data/benchmark_results.csv');
     const [header, ...lines] = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/);
     const columns = header.trim().split(',');
     if (columns.slice(0, 3).join(',') !== 'Scale,Backend,Time (s)') throw new Error('Invalid benchmark CSV header');

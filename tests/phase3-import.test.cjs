@@ -287,7 +287,7 @@ test('E02 upload rejects oversized, invalid extension, MIME, magic and row count
 });
 
 test('E02 staged row TTL removes the payload and preserves committed data', async () => {
-  const { openImportStore } = require('../server/import-store');
+  const { openImportStore } = require('../server/stores/import-store');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'df-import-ttl-'));
   const store = openImportStore(directory, 'ttl');
   try {
@@ -304,7 +304,7 @@ test('E02 staged row TTL removes the payload and preserves committed data', asyn
 });
 
 test('C01 expired job leases resume committed work without stale worker overwrites', async () => {
-  const { openImportStore } = require('../server/import-store');
+  const { openImportStore } = require('../server/stores/import-store');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'df-job-lease-'));
   const store = openImportStore(directory, 'lease');
   try {
@@ -330,7 +330,7 @@ test('C01 expired job leases resume committed work without stale worker overwrit
 });
 
 test('E02 abandoned workbook worker files are removed after TTL', async () => {
-  const { pruneWorkerFiles } = require('../server/import-processing');
+  const { pruneWorkerFiles } = require('../server/services/import-processing');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'df-worker-ttl-'));
   const stale = await fs.mkdtemp(path.join(root, 'decisionforge-import-'));
   const active = await fs.mkdtemp(path.join(root, 'decisionforge-import-'));
@@ -529,7 +529,7 @@ test('F-018 SQLite connections enforce PRAGMA foreign_keys = ON across cases, im
   const express = require('express');
   const { DatabaseSync } = require('node:sqlite');
   const { createApp } = require('../server/app');
-  const { registerReviewRoutes } = require('../server/reviews');
+  const { registerReviewRoutes } = require('../server/routes/reconciliation');
   const prior = {
     ACCESS_USERS_JSON: process.env.ACCESS_USERS_JSON,
     DEMO_MODE: process.env.DEMO_MODE,
@@ -633,7 +633,7 @@ test('F-014 nil-return GSTR-2B (b2b: []) commits without quarantine and reconcil
 
 test('F-007 materialized SQLite results paginate and point-lookup without parsing all period result_json blobs', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'df-f007-'));
-  const { openImportStore } = require('../server/import-store');
+  const { openImportStore } = require('../server/stores/import-store');
   const store = openImportStore(path.join(dir, 'imports'), 'f007-tenant');
   t.after(async () => {
     store.close();

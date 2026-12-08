@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
-const { GSTIN } = require('./read-contract');
-const { installClosePacks, registerClosePackRoutes, packVersions, carriedInto, currentInputPair, matchesCurrentInputs } = require('./close-pack');
-const { installClientIntake, registerIntakeRoutes } = require('./client-intake');
+const { GSTIN } = require('../middleware/read-cache');
+const { installClosePacks, packVersions, carriedInto, currentInputPair, matchesCurrentInputs } = require('./close-pack');
+const { installClientIntake } = require('./client-intake');
 
 const month = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
 const date = /^\d{4}-\d{2}-\d{2}$/;
@@ -57,24 +57,24 @@ function summarizeInputs(inputs) {
   return { coverage: 'reconciled', summary: JSON.parse(paired.summary), blocker: null };
 }
 
-function registerFirmCloseRoutes(routes, { handler, store, transaction, readCase, periodInputs, responseBody, intake, now }) {
+function createFirmCloseService({ transaction, readCase, periodInputs, responseBody, now }) {
   const scope = req => [req.auth.tenant, JSON.stringify(req.auth.clients)];
   const openPeriod = (db, req, id) => db.prepare(`SELECT p.*, a.owner_user_id, a.reviewer_user_id, a.due_date,
     COALESCE(a.revision, 0) AS revision FROM close_periods p LEFT JOIN close_assignments a ON a.period_id = p.id
     WHERE p.id = ? AND p.tenant = ? AND p.client_gstin IN (SELECT value FROM json_each(?))`).get(id, ...scope(req));
-  const forbidden = res => res.status(403).json({ error: 'Only a CA may assign close periods or hand off cases.' });
-  const notFound = res => res.status(404).json({ error: 'Close period or case not found.' });
-  const conflict = res => res.status(409).json({ error: 'Ownership changed. Reload before trying again.' });
+  const forbidden = { status: 403, body: { error: 'Only a CA may assign close periods or hand off cases.' } };
+  const notFound = { status: 404, body: { error: 'Close period or case not found.' } };
+  const conflict = { status: 409, body: { error: 'Ownership changed. Reload before trying again.' } };
 
   function handoffs(db, column, id) {
     return db.prepare(`SELECT previous_owner, next_owner, actor_user_id, note, changed_at
       FROM close_handoffs WHERE ${column} = ? ORDER BY changed_at DESC, rowid DESC LIMIT 20`).all(id);
   }
 
-  routes.get('/close-periods', handler((req, res) => {
-    const offset = Number(req.query.offset ?? 0);
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000 || Array.isArray(req.query.offset)) {
-      return res.status(400).json({ error: 'Invalid close board offset.' });
+  function listClosePeriods(req, rawOffset) {
+    const offset = Number(rawOffset ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000 || Array.isArray(rawOffset)) {
+      return { status: 400, body: { error: 'Invalid close board offset.' } };
     }
     const snapshot = transaction(db => {
       const periods = db.prepare(`SELECT p.id FROM close_periods p LEFT JOIN close_assignments a ON a.period_id = p.id
@@ -117,41 +117,46 @@ function registerFirmCloseRoutes(routes, { handler, store, transaction, readCase
             COUNT(*) OVER() AS total_cases, MAX(captured_at) OVER() AS last_evidence_at
           FROM current ORDER BY status = 'closed', itc_at_risk DESC NULLS LAST, created_at, id LIMIT 20
         `).all(req.auth.tenant, row.client_gstin, row.filing_period);
-        return { ...row, inputs, source_files: source, case_count: cases[0]?.total_cases ?? 0,
+        return {
+          ...row,
+          inputs,
+          source_files: source,
+          case_count: cases[0]?.total_cases ?? 0,
           latest_pack: packVersions(db, row.id)[0] ?? null,
           carried: carriedInto(db, { ...row, tenant: req.auth.tenant }, keys => periodInputs(req, keys)),
-          last_evidence_at: cases[0]?.last_evidence_at ?? null, handoffs: handoffs(db, 'period_id', row.id),
+          last_evidence_at: cases[0]?.last_evidence_at ?? null,
+          handoffs: handoffs(db, 'period_id', row.id),
           cases: cases.map(({ total_cases: _count, last_evidence_at: _time, ...entry }) => {
             if (entry.data_source === 'imported_locally' && !matchesCurrentInputs(entry, pair)) {
               return { ...entry, status: 'open', blocker: 'Review latest import evidence' };
             }
             return { ...entry, blocker: caseBlocker(entry) };
-          }) };
+          }),
+        };
       });
       return { data, next_offset: periods.length > 25 ? offset + 25 : null };
     });
-    return res.json({ ...snapshot, can_manage: req.auth.case_role === 'ca', clients: req.auth.clients });
-  }));
+    return { status: 200, body: { ...snapshot, can_manage: req.auth.case_role === 'ca', clients: req.auth.clients } };
+  }
 
-  routes.get('/close-members/:client', handler((req, res) => {
-    if (!req.auth.clients.includes(req.params.client)) return notFound(res);
-    return res.json(req.caseMembers(req.params.client));
-  }));
+  function listMembers(req, client) {
+    if (!req.auth.clients.includes(client)) return notFound;
+    return { status: 200, body: req.caseMembers(client) };
+  }
 
-  registerClosePackRoutes(routes, { handler, transaction, openPeriod, periodInputs, summarizeInputs, now });
-  registerIntakeRoutes(routes, { ...intake, handler, transaction, store, openPeriod, now });
-
-  routes.post('/close-periods', handler((req, res) => {
-    if (req.auth.case_role !== 'ca') return forbidden(res);
+  function assignPeriod(req) {
+    if (req.auth.case_role !== 'ca') return forbidden;
     const { client_gstin, filing_period, owner_user_id, reviewer_user_id, due_date, expected_revision, note = '' } = req.body || {};
     if (typeof client_gstin !== 'string' || !GSTIN.test(client_gstin) || typeof filing_period !== 'string' ||
         !month.test(filing_period) || !isoDate(due_date) || !Number.isSafeInteger(expected_revision) || expected_revision < 0 ||
-        typeof note !== 'string' || note.length > 1000) return res.status(400).json({ error: 'A client, filing period, due date and revision are required.' });
-    if (!req.auth.clients.includes(client_gstin)) return notFound(res);
+        typeof note !== 'string' || note.length > 1000) {
+      return { status: 400, body: { error: 'A client, filing period, due date and revision are required.' } };
+    }
+    if (!req.auth.clients.includes(client_gstin)) return notFound;
     const members = req.caseMembers(client_gstin);
     if (!members.some(member => member.user_id === owner_user_id) ||
         !members.some(member => member.user_id === reviewer_user_id && member.role === 'ca')) {
-      return res.status(400).json({ error: 'Choose an authorized owner and CA reviewer for this client.' });
+      return { status: 400, body: { error: 'Choose an authorized owner and CA reviewer for this client.' } };
     }
     const result = transaction(db => {
       const existing = db.prepare('SELECT id FROM close_periods WHERE tenant = ? AND client_gstin = ? AND filing_period = ?')
@@ -160,8 +165,10 @@ function registerFirmCloseRoutes(routes, { handler, store, transaction, readCase
       if ((previous?.revision ?? 0) !== expected_revision) return null;
       const id = existing?.id || randomUUID();
       const at = new Date(now()).toISOString();
-      if (!existing) db.prepare('INSERT INTO close_periods (id, tenant, client_gstin, filing_period, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(id, req.auth.tenant, client_gstin, filing_period, at);
+      if (!existing) {
+        db.prepare('INSERT INTO close_periods (id, tenant, client_gstin, filing_period, created_at) VALUES (?, ?, ?, ?, ?)')
+          .run(id, req.auth.tenant, client_gstin, filing_period, at);
+      }
       db.prepare(`INSERT INTO close_assignments VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(period_id) DO UPDATE SET owner_user_id = excluded.owner_user_id, reviewer_user_id = excluded.reviewer_user_id,
           due_date = excluded.due_date, revision = excluded.revision`)
@@ -170,17 +177,17 @@ function registerFirmCloseRoutes(routes, { handler, store, transaction, readCase
         VALUES (?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), id, previous?.owner_user_id ?? null, owner_user_id, req.auth.user_id, note, at);
       return { id, revision: expected_revision + 1 };
     });
-    return result ? res.status(expected_revision ? 200 : 201).json(result) : conflict(res);
-  }));
+    return result ? { status: expected_revision ? 200 : 201, body: result } : conflict;
+  }
 
-  routes.post('/cases/:id/handoff', handler((req, res) => {
-    if (req.auth.case_role !== 'ca') return forbidden(res);
+  function handoffCase(req, caseId) {
+    if (req.auth.case_role !== 'ca') return forbidden;
     const { owner_user_id, expected_owner, note } = req.body || {};
     if (typeof note !== 'string' || !note.trim() || note.length > 1000) {
-      return res.status(400).json({ error: 'Enter a handoff note of up to 1,000 characters.' });
+      return { status: 400, body: { error: 'Enter a handoff note of up to 1,000 characters.' } };
     }
     const result = transaction(db => {
-      const row = readCase(db, req, req.params.id);
+      const row = readCase(db, req, caseId);
       if (!row) return { code: 'missing' };
       if (row.owner_user_id !== expected_owner) return { code: 'conflict' };
       if (!req.caseMembers(row.client_gstin).some(member => member.user_id === owner_user_id) || owner_user_id === expected_owner) {
@@ -191,13 +198,21 @@ function registerFirmCloseRoutes(routes, { handler, store, transaction, readCase
         VALUES (?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), row.id, expected_owner, owner_user_id, req.auth.user_id, note.trim(), new Date(now()).toISOString());
       return responseBody(req, { ...row, owner_user_id });
     });
-    if (result.code === 'missing') return notFound(res);
-    if (result.code === 'conflict') return conflict(res);
-    if (result.code === 'invalid') return res.status(400).json({ error: 'Choose a different authorized case owner.' });
-    return res.json(result);
-  }));
+    if (result.code === 'missing') return notFound;
+    if (result.code === 'conflict') return conflict;
+    if (result.code === 'invalid') return { status: 400, body: { error: 'Choose a different authorized case owner.' } };
+    return { status: 200, body: result };
+  }
 
-  return { caseHandoffs: (db, id) => handoffs(db, 'case_id', id) };
+  return {
+    openPeriod,
+    summarizeInputs,
+    caseHandoffs: (db, id) => handoffs(db, 'case_id', id),
+    listClosePeriods,
+    listMembers,
+    assignPeriod,
+    handoffCase,
+  };
 }
 
-module.exports = { installFirmClose, registerFirmCloseRoutes };
+module.exports = { installFirmClose, createFirmCloseService, summarizeInputs, caseBlocker };

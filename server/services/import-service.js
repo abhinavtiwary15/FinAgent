@@ -2,11 +2,13 @@ const { createHash } = require('node:crypto');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
-const { GSTIN } = require('./read-contract');
-const { openImportStore, publicImport } = require('./import-store');
+const { GSTIN } = require('../middleware/read-cache');
+const { openImportStore, publicImport } = require('../stores/import-store');
 const { ImportError, javascript, python, pruneWorkerFiles } = require('./import-processing');
-const { checkedMapping, validateTable } = require('../pipeline/parseFile');
-const { OPEN_DEMO_UPLOAD_MAX_BYTES, OPEN_DEMO_STAGE_TTL_MS } = require('./open-demo');
+const { checkedMapping, validateTable } = require('../../pipeline/parseFile');
+const { OPEN_DEMO_UPLOAD_MAX_BYTES, OPEN_DEMO_STAGE_TTL_MS } = require('../config/open-demo');
+const { isDemoMode, isVercel } = require('../config/env');
+const { startImportRunner } = require('../workers/import-runner');
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const TYPES = {
@@ -19,9 +21,10 @@ const PERIOD = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function createUploader(maxFileBytes) {
-  const upload = multer({ storage: multer.memoryStorage(), limits: {
-    fileSize: maxFileBytes, files: 1, parts: 2, fields: 0, headerPairs: 30,
-  } }).single('file');
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: maxFileBytes, files: 1, parts: 2, fields: 0, headerPairs: 30 },
+  }).single('file');
   const limitLabel = maxFileBytes === OPEN_DEMO_UPLOAD_MAX_BYTES ? '1 MiB' : '4 MiB';
   return (req, res) => new Promise((resolve, reject) => upload(req, res, error => {
     if (!error) return resolve();
@@ -40,6 +43,16 @@ function requestedClient(req) {
   return client;
 }
 
+function textMatches(buffer, extension) {
+  try {
+    const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer).trimStart();
+    if (extension === '.json') return content.startsWith('{');
+    return content.length > 0 && !/^(?:<|\{|\[|%PDF-)/.test(content) && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(content);
+  } catch {
+    return false;
+  }
+}
+
 function inspectedFile(file, kind) {
   if (!file || !file.size) throw new ImportError('Select a non-empty file.');
   const extension = path.extname(file.originalname).toLowerCase();
@@ -55,16 +68,6 @@ function inspectedFile(file, kind) {
     throw new ImportError('File contents do not match the selected format.', 415);
   }
   return extension;
-}
-
-function textMatches(buffer, extension) {
-  try {
-    const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer).trimStart();
-    if (extension === '.json') return content.startsWith('{');
-    return content.length > 0 && !/^(?:<|\{|\[|%PDF-)/.test(content) && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(content);
-  } catch {
-    return false;
-  }
 }
 
 function recordsWithSource(kind, documentId, client, records) {
@@ -86,10 +89,13 @@ function reconciliationSummary(rows) {
   }, { total: rows.length, clean_matches: 0, mismatches: 0, adjustments: 0, data_quality: 0, itc_at_risk_cents: 0 });
 }
 
-function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, evidenceReady, { openMode = false } = {}) {
+function isLoopback(value) {
+  return ['localhost', '::1', '[::1]'].includes(value) || /^(?:::ffff:)?127(?:\.\d{1,3}){3}$/.test(value || '');
+}
+
+function createImportService({ directory, tenant, trustedIntakeOrigin, evidenceReady, openMode = false }) {
   let store;
   let operations = 0;
-  let running = false;
   const maxFileBytes = openMode ? OPEN_DEMO_UPLOAD_MAX_BYTES : MAX_FILE_BYTES;
   const stageTtlMs = openMode ? OPEN_DEMO_STAGE_TTL_MS : undefined;
   const multipart = createUploader(maxFileBytes);
@@ -100,50 +106,30 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
     return store;
   }
 
-  async function runQueued() {
-    if (!store || running) return;
-    running = true;
-    try {
-      let job;
-      while ((job = store.claim())) {
-        let saved;
-        try {
-          if (!job.counterpart) throw new Error('The committed counterpart could not be found.');
-          const records = JSON.parse(job.records);
-          const counterpart = JSON.parse(job.counterpart);
-          const input = job.kind === 'pr' ? { pr: records, gstr2b: counterpart } : { pr: counterpart, gstr2b: records };
-          const rows = await python('reconcile', '.json', JSON.stringify(input));
-          saved = store.finish(job.id, job.lease, { rows, summary: reconciliationSummary(rows) }, null);
-        } catch {
-          store.finish(job.id, job.lease, null, 'Reconciliation failed. The input remains durably stored.');
-        }
-        if (saved) {
-          try {
-            evidenceReady(tenant, job.client, job.filing_period);
-          } catch {
-            console.warn('[imports] Could not wake the case worker after reconciliation.');
-          }
-        }
-      }
-    } catch (error) {
-      console.warn('[imports] Reconciliation queue processing failed:', error.message);
-    } finally {
-      running = false;
-    }
-  }
-
-  function isLoopback(value) {
-    return ['localhost', '::1', '[::1]'].includes(value) || /^(?:::ffff:)?127(?:\.\d{1,3}){3}$/.test(value || '');
-  }
+  const runner = startImportRunner({
+    directory,
+    tenant,
+    getStore,
+    hasStore: () => Boolean(store),
+    evidenceReady,
+    python,
+    reconciliationSummary,
+    pruneWorkerFiles,
+  });
 
   function enabled(req, res, next) {
-    if (process.env.VERCEL || process.env.DEMO_MODE === 'true') return res.status(403).json({
-      error: 'Imports are disabled in this deployment. Use the local app with durable storage.',
-      code: 'IMPORTS_DISABLED',
-    });
-    if (req.auth.tenant !== tenant) return res.status(403).json({
-      error: 'Imports are disabled for this tenant on this local instance.', code: 'FORBIDDEN',
-    });
+    if (isVercel() || isDemoMode()) {
+      return res.status(403).json({
+        error: 'Imports are disabled in this deployment. Use the local app with durable storage.',
+        code: 'IMPORTS_DISABLED',
+      });
+    }
+    if (req.auth.tenant !== tenant) {
+      return res.status(403).json({
+        error: 'Imports are disabled for this tenant on this local instance.',
+        code: 'FORBIDDEN',
+      });
+    }
     let originAllowed = true;
     if (req.get('Origin')) {
       try {
@@ -153,10 +139,12 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
         originAllowed = false;
       }
     }
-    if (!isLoopback(req.socket.remoteAddress) || !originAllowed) return res.status(403).json({
-      error: 'Local imports require a loopback connection and a local browser origin.',
-      code: 'IMPORTS_LOCAL_ONLY',
-    });
+    if (!isLoopback(req.socket.remoteAddress) || !originAllowed) {
+      return res.status(403).json({
+        error: 'Local imports require a loopback connection and a local browser origin.',
+        code: 'IMPORTS_LOCAL_ONLY',
+      });
+    }
     next();
   }
 
@@ -190,14 +178,19 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
       if (row.kind === 'gstr2b') return { ...response, section_summary: data.section_summary };
       const approval = getStore().mappingApproval(row.client, row.schema_id);
       const saved = req?.namedFirm ? null : getStore().mapping(row.client);
-      return { ...response, columns: data.headers.filter(Boolean),
-        savedMapping: approval?.mapping ?? saved?.mapping ?? null, mappingValid: Boolean(approval || saved?.schema_id === row.schema_id),
-        mappingApproval: approval && { revision: approval.revision, approved_by: approval.approved_by } };
+      return {
+        ...response,
+        columns: data.headers.filter(Boolean),
+        savedMapping: approval?.mapping ?? saved?.mapping ?? null,
+        mappingValid: Boolean(approval || saved?.schema_id === row.schema_id),
+        mappingApproval: approval && { revision: approval.revision, approved_by: approval.approved_by },
+      };
     }
     const job = getStore().reconciliationFor(row);
     const result = job.result_json && JSON.parse(job.result_json);
     return {
-      ...response, status: job.status,
+      ...response,
+      status: job.status,
       ...(job.id !== row.id ? { reconciliation_import_id: job.id } : {}),
       ...(result ? { reconciliation: result.summary } : {}),
       ...(job.error ? { reconciliation_error: job.error } : {}),
@@ -205,39 +198,49 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
   }
 
   async function prepareUpload(req, res, kind, client) {
-      await multipart(req, res);
-      const extension = inspectedFile(req.file, kind);
-      const data = kind === 'gstr2b' ? await python('gstr2b', extension, req.file.buffer) :
-        extension === '.csv' ? await javascript('csv', req.file.buffer) : await python('workbook', extension, req.file.buffer);
-      data.source_document_hash = createHash('sha256').update(req.file.buffer).digest('hex');
-      let schemaId = null;
-      if (kind === 'pr') {
-        validateTable(data.headers, data.rows);
-        schemaId = createHash('sha256').update(JSON.stringify(data.headers)).digest('hex');
-      } else {
-        const actual = data.section_summary.recipient_gstin;
-        const known = [actual, ...[...data.records, ...data.flagged_records].map(row => row.recipient_gstin)];
-        if (known.some(recipient => typeof recipient === 'string' && GSTIN.test(recipient) && recipient !== client)) {
-          throw new ImportError('GSTR-2B recipient GSTIN must match the selected client.', 422);
-        }
-        data.unknown_recipient = actual !== client || known.some(recipient => recipient !== client);
+    await multipart(req, res);
+    const extension = inspectedFile(req.file, kind);
+    const data = kind === 'gstr2b'
+      ? await python('gstr2b', extension, req.file.buffer)
+      : extension === '.csv' ? await javascript('csv', req.file.buffer) : await python('workbook', extension, req.file.buffer);
+    data.source_document_hash = createHash('sha256').update(req.file.buffer).digest('hex');
+    let schemaId = null;
+    if (kind === 'pr') {
+      validateTable(data.headers, data.rows);
+      schemaId = createHash('sha256').update(JSON.stringify(data.headers)).digest('hex');
+    } else {
+      const actual = data.section_summary.recipient_gstin;
+      const known = [actual, ...[...data.records, ...data.flagged_records].map(row => row.recipient_gstin)];
+      if (known.some(recipient => typeof recipient === 'string' && GSTIN.test(recipient) && recipient !== client)) {
+        throw new ImportError('GSTR-2B recipient GSTIN must match the selected client.', 422);
       }
-      return { data, schemaId };
+      data.unknown_recipient = actual !== client || known.some(recipient => recipient !== client);
+    }
+    return { data, schemaId };
   }
 
-  function stage(kind) {
-    return handle(async (req, res) => {
-      const client = requestedClient(req);
-      const { data, schemaId } = await prepareUpload(req, res, kind, client);
-      const row = getStore().stage(client, kind, data, schemaId);
-      return res.status(201).json(describe(row, req));
-    }, true);
+  function filingPeriod(kind, parsed, rows, requested) {
+    if (requested !== undefined && (typeof requested !== 'string' || !PERIOD.test(requested))) {
+      throw new ImportError('filing_period must be YYYY-MM.');
+    }
+    const periods = new Set(rows.map(row => kind === 'pr' ? row.invoice_date?.slice(0, 7) : row.filing_period));
+    if (kind === 'pr' && requested) return requested;
+    const declared = kind === 'gstr2b' ? parsed.section_summary.return_period : null;
+    const period = declared || (periods.size === 1 ? [...periods][0] : null);
+    if (kind === 'gstr2b' && requested && requested !== period) {
+      throw new ImportError('The requested period does not match the statement period.', 422);
+    }
+    return typeof period === 'string' && PERIOD.test(period) ? period : null;
   }
 
-  routes.post('/purchase-register/upload', enabled, stage('pr'));
-  routes.post('/gstr2b/upload', enabled, stage('gstr2b'));
+  async function stageUpload(req, res, kind) {
+    const client = requestedClient(req);
+    const { data, schemaId } = await prepareUpload(req, res, kind, client);
+    const row = getStore().stage(client, kind, data, schemaId);
+    return res.status(201).json(describe(row, req));
+  }
 
-  routes.post('/purchase-register/save-mapping', enabled, handle((req, res) => {
+  function saveMapping(req, res) {
     const row = load(req, req.body?.import_id);
     if (row.kind !== 'pr' || row.status !== 'staged') throw new ImportError('A staged Purchase Register import is required.', 409);
     const { headers } = JSON.parse(row.staged_json);
@@ -257,23 +260,9 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
     }
     getStore().saveMapping(row.client, row.schema_id, mapping);
     return res.json({ success: true });
-  }));
-
-  function filingPeriod(kind, parsed, rows, requested) {
-    if (requested !== undefined && (typeof requested !== 'string' || !PERIOD.test(requested))) {
-      throw new ImportError('filing_period must be YYYY-MM.');
-    }
-    const periods = new Set(rows.map(row => kind === 'pr' ? row.invoice_date?.slice(0, 7) : row.filing_period));
-    if (kind === 'pr' && requested) return requested;
-    const declared = kind === 'gstr2b' ? parsed.section_summary.return_period : null;
-    const period = declared || (periods.size === 1 ? [...periods][0] : null);
-    if (kind === 'gstr2b' && requested && requested !== period) {
-      throw new ImportError('The requested period does not match the statement period.', 422);
-    }
-    return typeof period === 'string' && PERIOD.test(period) ? period : null;
   }
 
-  routes.post('/purchase-register/ingest', enabled, handle(async (req, res) => {
+  async function ingest(req, res) {
     const row = load(req, req.body?.import_id);
     if (row.status !== 'staged') return res.json(describe(row, req));
     const staged = JSON.parse(row.staged_json);
@@ -314,9 +303,13 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
     const applied = approval && Object.entries(approval.mapping).every(([key, value]) => req.body.mapping?.[key] === value) &&
       Object.entries(req.body.mapping || {}).filter(([, value]) => value !== '').length === Object.keys(approval.mapping).length;
     const committed = getStore().commit(row.client, row.id, records, {
-      summary: parsed.summary || { total: allRows.length + skipped, clean: parsed.records.length, flagged: parsed.flagged_records.length,
+      summary: parsed.summary || {
+        total: allRows.length + skipped,
+        clean: parsed.records.length,
+        flagged: parsed.flagged_records.length,
         skipped,
-        issues_count: parsed.issues.length },
+        issues_count: parsed.issues.length,
+      },
       issues: parsed.issues,
       quality_flags,
       ...(quarantined && { quarantine_reason: quarantineReason }),
@@ -325,24 +318,24 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
       ...(parsed.section_summary ? { section_summary: parsed.section_summary } : {}),
     }, quarantined);
     if (!committed) throw new ImportError('Import not found or expired.', 404);
-    setImmediate(runQueued);
+    setImmediate(runner.runQueued);
     return res.status(202).json(describe(committed, req));
-  }, true));
+  }
 
-  routes.get('/imports/:id', enabled, handle((req, res) => {
+  function getImport(req, res) {
     const row = load(req, req.params.id);
     return res.json(describe(row, req));
-  }));
+  }
 
-  routes.get('/import-exceptions', enabled, handle((req, res) => {
+  function getExceptions(req, res) {
     const value = req.query.offset ?? '0';
     if (typeof value !== 'string' || !/^\d{1,6}$/.test(value)) throw new ImportError('Invalid offset.');
     const offset = Number(value);
     const rows = getStore().importExceptions(req.auth.clients, offset);
     return res.json({ data: rows.slice(0, 25), next_offset: rows.length > 25 ? offset + 25 : null });
-  }));
+  }
 
-  routes.get('/imports/:id/results', enabled, handle((req, res) => {
+  function getResults(req, res) {
     const row = load(req, req.params.id);
     const job = getStore().reconciliationFor(row);
     if (job.status !== 'completed') throw new ImportError('Reconciliation results are not available.', 409);
@@ -351,39 +344,22 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
     const offset = Number(rawOffset);
     const result = JSON.parse(job.result_json);
     return res.json({ data: result.rows.slice(offset, offset + 100), total: result.rows.length, offset, limit: 100 });
-  }));
-
-  if (!process.env.VERCEL) {
-    const cleanWorkerFiles = () => pruneWorkerFiles().catch(error =>
-      console.warn('[imports] Could not clean worker files:', error.message));
-    void cleanWorkerFiles();
-    setInterval(cleanWorkerFiles, 5 * 60 * 1000).unref();
   }
 
-  if (!process.env.VERCEL && existsSync(path.join(directory, 'imports.sqlite'))) {
-    try {
-      getStore();
-      setImmediate(runQueued);
-    } catch (error) {
-      console.warn('[imports] Could not open the existing local import store:', error.message);
-    }
-  }
-  const timer = setInterval(() => {
-    if (!store || process.env.VERCEL) return;
-    try {
-      store.prune();
-      runQueued();
-    } catch (error) {
-      console.warn('[imports] Cleanup failed:', error.message);
-    }
-  }, 5000);
-  timer.unref();
   function localScope(req) {
-    if (process.env.VERCEL || process.env.DEMO_MODE === 'true' || req.auth.tenant !== tenant) return null;
+    if (isVercel() || isDemoMode() || req.auth.tenant !== tenant) return null;
     return req.inputs?.client_gstin ? [req.inputs.client_gstin] : req.auth.clients;
   }
 
   return {
+    enabled,
+    handle,
+    stageUpload,
+    saveMapping,
+    ingest,
+    getImport,
+    getExceptions,
+    getResults,
     async checkLocalPipeline() {
       getStore();
       const result = await python('reconcile', '.json', JSON.stringify({ pr: [], gstr2b: [] }));
@@ -422,13 +398,15 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
       const clients = localScope(req);
       if (!clients) return null;
       return store || existsSync(path.join(directory, 'imports.sqlite'))
-        ? getStore().reconciliationPage(clients, query) : { blocked: false, total: 0, data: [] };
+        ? getStore().reconciliationPage(clients, query)
+        : { blocked: false, total: 0, data: [] };
     },
     reconciliationSnapshot(req) {
       const clients = localScope(req);
       if (!clients) return null;
       return store || existsSync(path.join(directory, 'imports.sqlite'))
-        ? getStore().reconciliationSnapshot(clients) : { blocked: false, rows: [] };
+        ? getStore().reconciliationSnapshot(clients)
+        : { blocked: false, rows: [] };
     },
     qualitySnapshot(req) {
       const clients = localScope(req);
@@ -462,7 +440,7 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
       }
     },
     close() {
-      clearInterval(timer);
+      runner.stop();
       if (store) {
         store.close();
         store = null;
@@ -471,4 +449,4 @@ function registerImportRoutes(routes, directory, tenant, trustedIntakeOrigin, ev
   };
 }
 
-module.exports = { registerImportRoutes, recordsWithSource, reconciliationSummary };
+module.exports = { createImportService, recordsWithSource, reconciliationSummary };

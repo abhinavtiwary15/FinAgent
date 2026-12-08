@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { BigQuery } = require('@google-cloud/bigquery');
 const { createApp } = require('../server/app');
-const { openImportStore } = require('../server/import-store');
+const { openImportStore } = require('../server/stores/import-store');
 const { backupLocalState, restoreLocalState } = require('../scripts/local-state.cjs');
 const { offboardClient } = require('../scripts/client-offboarding.cjs');
 const { authenticated, token, user } = require('./access-fixtures.cjs');
@@ -396,7 +396,7 @@ test('F-011 auto-created and carried-forward periods default reviewer to creatin
 });
 
 test('multi-step trace, case_events, close pack history, and tenant-scoped vendor history / prior period status', async t => {
-  const { openImportStore } = require('../server/import-store');
+  const { openImportStore } = require('../server/stores/import-store');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'df-multi-trace-'));
   const clientA = '27AAAAA0000A1Z5';
   const clientB = '29BBBBB1111B2Z6';

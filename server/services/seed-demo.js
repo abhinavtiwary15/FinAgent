@@ -4,13 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parse } = require('csv-parse/sync');
 
-const { parseCsv, normalizeRows } = require('../pipeline/parseFile');
-const { openImportStore } = require('./import-store');
+const { parseCsv, normalizeRows } = require('../../pipeline/parseFile');
+const { openImportStore } = require('../stores/import-store');
 const { python } = require('./import-processing');
-const { recordsWithSource, reconciliationSummary } = require('./import-routes');
-const { OPEN_DEMO_TENANT, SEEDED_CSV_CLIENTS, FIXTURE_CLIENTS, createSimulatedMailbox, chooseScriptedDemoTool } = require('./open-demo');
-
-const ROOT = path.join(__dirname, '..');
+const { recordsWithSource, reconciliationSummary } = require('./import-service');
+const { OPEN_DEMO_TENANT, SEEDED_CSV_CLIENTS, FIXTURE_CLIENTS, createSimulatedMailbox, chooseScriptedDemoTool } = require('../config/open-demo');
+const { ROOT, getDirsConfig } = require('../config/env');
 const SEED_PERIOD = '2026-06';
 const FIXTURE_PERIOD = '2026-03';
 const FIXTURE_VENDOR = '07DDDDD3333D1Z2';
@@ -91,7 +90,7 @@ async function seedCloseScenarios({ dataDir, importDir, caseDir, reviewDir, tena
     DECISIONFORGE_TENANT: tenant,
   });
 
-  const { createApp } = require('./app');
+  const { createApp } = require('../app');
   const app = createApp({
     skipAutoSeed: true,
     fixturePlanner: true,
@@ -166,10 +165,10 @@ async function seedCloseScenarios({ dataDir, importDir, caseDir, reviewDir, tena
 }
 
 async function seedDemoWorkspace({
-  dataDir = process.env.DECISIONFORGE_DATA_DIR || path.join(ROOT, 'data'),
-  importDir = process.env.DECISIONFORGE_IMPORT_DIR || path.join(dataDir, 'local-imports'),
-  caseDir = process.env.DECISIONFORGE_CASE_DIR || path.join(dataDir, 'local-cases'),
-  reviewDir = process.env.DECISIONFORGE_REVIEW_DIR || path.join(dataDir, 'local-reviews'),
+  dataDir = getDirsConfig().dataDir,
+  importDir = getDirsConfig().importDir,
+  caseDir = getDirsConfig().caseDir,
+  reviewDir = getDirsConfig().reviewDir,
   tenant = OPEN_DEMO_TENANT,
   force = false,
   skipCloseBoard = false,

@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { Worker } = require('node:worker_threads');
+const { getPythonExecutable } = require('../config/env');
 
 const exec = promisify(execFile);
 const MAX_OUTPUT = 24 * 1024 * 1024;
@@ -27,8 +28,8 @@ async function python(action, suffix, contents) {
     await writeFile(file, contents, { flag: 'wx', mode: 0o600 });
     let output;
     try {
-      output = await exec(process.env.DECISIONFORGE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
-        [path.resolve(__dirname, '../pipeline/import_worker.py'), action, file], {
+      output = await exec(getPythonExecutable(),
+        [path.resolve(__dirname, '../../pipeline/import_worker.py'), action, file], {
           encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: MAX_OUTPUT,
         });
     } catch (error) {
@@ -47,7 +48,7 @@ async function python(action, suffix, contents) {
 
 function javascript(action, data, mapping) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(path.join(__dirname, 'import-worker.js'), {
+    const worker = new Worker(path.join(__dirname, '../workers/import-worker.js'), {
       workerData: { action, data, mapping },
       resourceLimits: { maxOldGenerationSizeMb: 128 },
     });

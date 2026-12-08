@@ -3,8 +3,8 @@ const { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/p
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { restoreLocalState } = require('./local-state.cjs');
-const { GSTIN } = require('../server/read-contract');
-const { knownCaseEventTrigger } = require('../server/case-events');
+const { GSTIN } = require('../server/middleware/read-cache');
+const { knownCaseEventTrigger } = require('../server/services/case-events');
 
 const clientScope = 'tenant = ? AND client_gstin = ?';
 const importScope = 'tenant = ? AND client = ?';

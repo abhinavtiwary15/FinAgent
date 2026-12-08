@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
+const { getPendingIntakeDays } = require('../config/env');
 
 const STAGE_TTL = 30 * 60 * 1000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -8,7 +9,7 @@ const LEASE = 60 * 1000;
 const PERIOD = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
 const decode = value => value === null || value === undefined ? null : JSON.parse(value);
 
-function openImportStore(directory, tenant, pendingIntakeDays = Number(process.env.DECISIONFORGE_PENDING_INTAKE_DAYS || 30), options = {}) {
+function openImportStore(directory, tenant, pendingIntakeDays = getPendingIntakeDays(), options = {}) {
   const stageTtlMs = Math.min(Math.max(Number(options.stageTtlMs) || STAGE_TTL, 60_000), STAGE_TTL * 2);
   if (!Number.isSafeInteger(pendingIntakeDays) || pendingIntakeDays < 1 || pendingIntakeDays > 365) {
     throw new Error('DECISIONFORGE_PENDING_INTAKE_DAYS must be an integer from 1 to 365.');

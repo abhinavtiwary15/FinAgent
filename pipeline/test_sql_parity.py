@@ -71,7 +71,7 @@ def test_500_row_dataset_sql_parity(with_recipient_fixture):
 
 
 def test_canonical_views_provide_api_columns():
-    contract_file = ROOT / "server" / "view-contract.json"
+    contract_file = ROOT / "server" / "config" / "view-contract.json"
     contract = json.loads(contract_file.read_text(encoding="utf-8"))
     with closing(open_views([], [])) as db:
         for view, required in contract.items():

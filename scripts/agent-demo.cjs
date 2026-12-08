@@ -6,8 +6,8 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { createApp } = require('../server/app');
-const { chooseScriptedDemoTool } = require('../server/open-demo');
-const { seedDemoWorkspace } = require('../server/seed-demo');
+const { chooseScriptedDemoTool } = require('../server/config/open-demo');
+const { seedDemoWorkspace } = require('../server/services/seed-demo');
 
 const clients = [
   { client_gstin: '29AAAAA0000A1Z5', client_name: 'Fixture · Awaiting statement' },

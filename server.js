@@ -1,4 +1,5 @@
 const { createApp } = require('./server/app');
+const { getRuntimeConfig } = require('./server/config/env');
 
 function installGracefulShutdown(listener, app, interval, exit = code => process.exit(code)) {
   let closing = false;
@@ -32,8 +33,7 @@ function installGracefulShutdown(listener, app, interval, exit = code => process
 const app = createApp();
 app.locals.installGracefulShutdown = installGracefulShutdown;
 if (require.main === module) {
-  const port = Number(process.env.PORT || 3001);
-  const host = process.env.DECISIONFORGE_BIND_HOST || '127.0.0.1';
+  const { port, bindHost: host } = getRuntimeConfig();
   const listener = app.listen(port, host, () => console.log(`FinAgent backend listening at ${host}:${listener.address().port}`));
   const interval = setInterval(() => app.locals.caseOutreach.tick().catch(() => {
     console.warn('[case-outreach] Worker tick failed.');
