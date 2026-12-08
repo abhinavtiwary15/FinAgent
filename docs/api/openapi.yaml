@@ -5,8 +5,10 @@ info:
   version: 1.0.0
   description: GST Purchase Register vs GSTR-2B reconciliation, agent investigation, firm close board, scoped client intake, and signed close-pack API.
 servers:
+  - url: /api/v1
+    description: Canonical API v1 base path
   - url: /api
-    description: API v1 base path
+    description: Legacy unversioned v1 alias (deprecated)
 paths:
   "/health":
     get:
@@ -2759,7 +2761,6 @@ components:
     ReviewRecord:
       type: object
       required:
-        - reconciliation_id
         - status
         - note
       properties:
@@ -2794,14 +2795,11 @@ components:
     ExportSnapshotResponse:
       type: object
       required:
-        - type
         - snapshot_at
         - source
         - total
         - data
       properties:
-        type:
-          "$ref": "#/components/schemas/ExportType"
         snapshot_at:
           type: string
         source:
@@ -2809,9 +2807,7 @@ components:
         total:
           type: integer
         data:
-          type: array
-          items:
-            type: object
+          type: object
     ImportMappingSaveRequest:
       type: object
       required:

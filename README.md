@@ -37,6 +37,7 @@ Open the printed `http://127.0.0.1:<port>/#/close` URL directly. `npm run demo:a
 ## Documentation
 
 - [Architecture & State Diagrams](docs/architecture.md)
+- [OpenAPI 3.1 Contract](docs/api/openapi.yaml) | [API Errors](docs/api/errors.md) | [API Changelog](docs/api/CHANGELOG.md)
 - [Operations, Env Config & Runbook](docs/operations.md)
 - [Agent Evaluation & Pilot Protocol](docs/evaluation.md)
 - [Technical Decisions Log](docs/decisions.md)

@@ -9,6 +9,7 @@ const { createReadCache } = require('./middleware/read-cache');
 const { createAccess } = require('./middleware/access');
 const { setStaticHeaders } = require('./middleware/security-headers');
 const { errorHandler, apiNotFound } = require('./middleware/error-handler');
+const { apiRequestContext } = require('./middleware/request-id');
 const { createCaseMailbox } = require('./services/case-gmail');
 const { clientIntakeOrigin } = require('./services/client-intake');
 const { createImportService } = require('./services/import-service');
@@ -161,6 +162,9 @@ function createApp(options = {}) {
   intakeHandlers.finishPublicIntake();
 
   routes.use(errorHandler);
+  app.use(['/api/v1', '/api'], apiRequestContext);
+  app.use('/api/v1/client-intake', publicIntake);
+  app.use('/api/v1', routes, apiNotFound);
   app.use('/api/client-intake', publicIntake);
   app.use('/api', routes, apiNotFound);
 

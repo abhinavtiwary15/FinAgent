@@ -221,7 +221,7 @@
     },
     "ReviewRecord": {
       "type": "object",
-      "required": ["reconciliation_id", "status", "note"],
+      "required": ["status", "note"],
       "properties": {
         "reconciliation_id": { "type": "string" },
         "status": { "type": "string" },
@@ -246,13 +246,12 @@
     },
     "ExportSnapshotResponse": {
       "type": "object",
-      "required": ["type", "snapshot_at", "source", "total", "data"],
+      "required": ["snapshot_at", "source", "total", "data"],
       "properties": {
-        "type": { "$ref": "#/$defs/ExportType" },
         "snapshot_at": { "type": "string" },
         "source": { "type": "string" },
         "total": { "type": "integer" },
-        "data": { "type": "array", "items": { "type": "object" } }
+        "data": { "type": "object" }
       }
     },
     "ImportMappingSaveRequest": {
