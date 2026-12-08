@@ -21,10 +21,11 @@ jobs:
           cache: pip
           cache-dependency-path: pipeline/requirements.txt
       - run: npm ci
-      - run: python -m pip install -r pipeline/requirements.txt xlwt
+      - run: python -m pip install -r pipeline/requirements.txt xlwt pip-audit
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run contract:check
       - run: npm test
       - run: npm run test:pilot
       - run: npm run test:browser
@@ -33,4 +34,33 @@ jobs:
       - run: npm run test:demo
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - run: npm run demo:agent -- --smoke
       - run: npm audit --audit-level=moderate
+      - run: python -m pip_audit -r pipeline/requirements.txt
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container image
+        run: docker build -t finagent:ci .
+      - name: Verify non-root user and health endpoints
+        run: |
+          uid="$(docker run --rm --entrypoint id finagent:ci -u)"
+          if [ "$uid" = "0" ]; then
+            echo "Container unexpectedly runs as root (uid=0)"
+            exit 1
+          fi
+          docker run -d --name finagent-health -p 127.0.0.1:3001:3001 finagent:ci
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3001/api/v1/health | grep -q '"status":"ok"' && curl -fsS http://127.0.0.1:3001/api/health | grep -q '"status":"ok"'; then
+              echo "Docker container health check passed (uid=$uid)"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs finagent-health || true
+          exit 1
+      - name: Clean up container
+        if: always()
+        run: docker rm -f finagent-health || true
