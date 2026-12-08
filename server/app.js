@@ -10,6 +10,7 @@ const { createAccess } = require('./middleware/access');
 const { setStaticHeaders } = require('./middleware/security-headers');
 const { errorHandler, apiNotFound } = require('./middleware/error-handler');
 const { apiRequestContext } = require('./middleware/request-id');
+const { apiRequestLogger } = require('./middleware/request-logger');
 const { createCaseMailbox } = require('./services/case-gmail');
 const { clientIntakeOrigin } = require('./services/client-intake');
 const { createImportService } = require('./services/import-service');
@@ -162,7 +163,7 @@ function createApp(options = {}) {
   intakeHandlers.finishPublicIntake();
 
   routes.use(errorHandler);
-  app.use(['/api/v1', '/api'], apiRequestContext);
+  app.use(['/api/v1', '/api'], apiRequestContext, apiRequestLogger);
   app.use('/api/v1/client-intake', publicIntake);
   app.use('/api/v1', routes, apiNotFound);
   app.use('/api/client-intake', publicIntake);
