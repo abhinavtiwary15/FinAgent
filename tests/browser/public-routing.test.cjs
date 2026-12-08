@@ -36,29 +36,29 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   let allowStaff = true;
   const intakeReceipts = [];
   const badIntakeHeaders = [];
-  app.use('/api/client-intake', (req, res, next) => {
+  app.use(['/api/v1/client-intake', '/api/client-intake'], (req, res, next) => {
     if (req.get('Authorization') === 'Intake ' + intakeToken) return next();
     badIntakeHeaders.push(req.path);
     return res.sendStatus(404);
   });
-  app.get('/api/client-intake', (_, res) => res.json({ client, period: '2026-03', kinds: ['pr'], receipts: intakeReceipts }));
-  app.post('/api/client-intake/pr', express.raw({ type: 'multipart/form-data', limit: '4mb' }), (req, res) => {
+  app.get(['/api/v1/client-intake', '/api/client-intake'], (_, res) => res.json({ client, period: '2026-03', kinds: ['pr'], receipts: intakeReceipts }));
+  app.post(['/api/v1/client-intake/pr', '/api/client-intake/pr'], express.raw({ type: 'multipart/form-data', limit: '4mb' }), (req, res) => {
     if (!req.body?.includes(Buffer.from('name="file"'))) return res.sendStatus(400);
     const receipt = { kind: 'pr', status: 'staged', import_id: 'routing-fixture-receipt' };
     intakeReceipts.push(receipt);
     return res.status(201).json(receipt);
   });
-  app.use('/api', (req, res, next) => {
+  app.use(['/api/v1', '/api'], (req, res, next) => {
     if (allowStaff && req.get('Authorization') === 'Bearer ' + token) return next();
     return res.status(401).json({ error: 'A valid access token is required.' });
   });
-  app.get('/api/session', (_, res) => res.json({ tenant: 'routing-fixture', clients: [client], imports_enabled: false }));
-  app.get('/api/health', (_, res) => res.json({ status: 'ok', auth_mode: 'token', source: 'demo' }));
+  app.get(['/api/v1/session', '/api/session'], (_, res) => res.json({ tenant: 'routing-fixture', clients: [client], imports_enabled: false }));
+  app.get(['/api/v1/health', '/api/health'], (_, res) => res.json({ status: 'ok', auth_mode: 'token', source: 'demo' }));
   for (const path of ['/clients', '/benchmark', '/analytics/trend', '/data-quality']) {
-    app.get('/api' + path, (_, res) => res.json({ source: 'demo', data: [] }));
+    app.get(['/api/v1' + path, '/api' + path], (_, res) => res.json({ source: 'demo', data: [] }));
   }
-  app.get('/api/reconciliation', (_, res) => res.json({ source: 'demo', data: [], total: 0, limit: 25, offset: 0 }));
-  app.use('/api', (_, res) => res.sendStatus(404));
+  app.get(['/api/v1/reconciliation', '/api/reconciliation'], (_, res) => res.json({ source: 'demo', data: [], total: 0, limit: 25, offset: 0 }));
+  app.use(['/api/v1', '/api'], (_, res) => res.sendStatus(404));
   app.use(express.static(resolve('dist')));
   app.get(['/sign-in', '/workflow', '/product', '/agents', '/guide'], (_, res) => res.sendFile(resolve('dist/index.html')));
   app.get(/^\/docs(?:\/[^/]+)?$/, (_, res) => res.sendFile(resolve('dist/index.html')));
@@ -136,7 +136,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   const alert = text => page.waitForFunction(expected => document.querySelector('[role=alert]')?.textContent.includes(expected), {}, text);
   const signIn = async (value, status) => {
     await page.waitForSelector('input[type=password]:enabled');
-    const response = page.waitForResponse(result => result.url() === origin + '/api/session')
+    const response = page.waitForResponse(result => result.url() === origin + '/api/v1/session')
       .catch(error => { throw new Error('Awaiting staff sign-in response on ' + new URL(page.url()).pathname, { cause: error }); });
     await page.type('input[type=password]', value);
     await page.keyboard.press('Enter');
@@ -293,7 +293,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   await launch.click();
   await heading('Sign in to FinAgent');
   assert.equal(new URL(page.url()).pathname, '/sign-in');
-  assert.deepEqual(apiRequests, ['/api/health']);
+  assert.deepEqual(apiRequests, ['/api/v1/health']);
   const backToLanding = await page.$('main a[href="/"]');
   await backToLanding.click();
   await heading(landingHeading);
@@ -310,7 +310,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   // A restored page can retain intercepted request IDs in Chrome. Wait for the
   // rendered preview instead of DevTools' aggregate request counter.
   await page.waitForFunction(() => document.querySelector('.landing-art-fallback')?.naturalWidth > 0);
-  assert.equal(apiRequests.filter(path => path === '/api/session').length, 2);
+  assert.equal(apiRequests.filter(path => path === '/api/v1/session').length, 2);
   await traverse('forward', 'GST Reconciliation Console');
   await page.click('.df-dock-button[aria-label="Reconciliation"]');
   await page.waitForSelector('#workspace-category button', { visible: true });
@@ -376,7 +376,7 @@ test('public, staff and intake surfaces stay isolated across sign-in and history
   assert.equal(page.url(), origin + intake);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.body.innerText.includes('routing-fixture-receipt'));
-  assert(intakeApiRequests.every(path => path.startsWith('/api/client-intake')), JSON.stringify(intakeApiRequests));
+  assert(intakeApiRequests.every(path => path.startsWith('/api/v1/client-intake')), JSON.stringify(intakeApiRequests));
   assert.deepEqual(badIntakeHeaders, []);
   assert(bundles.slice(beforeIntakeBundles).every(path => !/\/FinancialLedgerScene-/.test(path)), 'intake should not load the renderer');
 

@@ -194,7 +194,7 @@ async function run() {
       'Content-Type': 'application/json', 'Cache-Control': 'no-store',
     }).end(JSON.stringify(body));
     const origin = 'http://127.0.0.1:' + server.address().port;
-    if (req.method === 'POST' && req.url === '/api/agent-sandbox/restart') {
+    if (req.method === 'POST' && (req.url === '/api/v1/agent-sandbox/restart' || req.url === '/api/agent-sandbox/restart')) {
       if (req.headers.origin && req.headers.origin !== origin) {
         return respond(403, { error: 'Cross-origin demo restart is not allowed.' });
       }
@@ -213,7 +213,7 @@ async function run() {
         restarting = false;
       }
     }
-    if (req.method === 'POST' && req.url === '/api/demo/reset') {
+    if (req.method === 'POST' && (req.url === '/api/v1/demo/reset' || req.url === '/api/demo/reset')) {
       if (req.headers.origin && req.headers.origin !== origin) {
         return respond(403, { error: 'Cross-origin demo reset is not allowed.' });
       }

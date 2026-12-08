@@ -7,6 +7,7 @@ const { ROUTE_DEFINITIONS } = require('../server/routes/registry');
 const schemas = require('../server/contracts/schemas.json');
 
 const SPEC_PATH = path.resolve(__dirname, '../docs/api/openapi.yaml');
+const CLIENT_TYPES_PATH = path.resolve(__dirname, '../src/shared/api-types.d.ts');
 
 const HTTP_REASONS = {
   200: 'OK',
@@ -301,6 +302,69 @@ function buildSpecYaml() {
   return '# Generated from server/routes/registry.js — do not edit by hand; run npm run contract:build\n' + toYaml(doc) + '\n';
 }
 
+function schemaToTsType(node) {
+  if (!node || typeof node !== 'object') return 'unknown';
+  if (typeof node.$ref === 'string') {
+    const name = node.$ref.split('/').pop();
+    return name || 'unknown';
+  }
+  if (Array.isArray(node.enum)) {
+    return node.enum.map(v => JSON.stringify(v)).join(' | ');
+  }
+  if (Array.isArray(node.type)) {
+    return node.type.map(t => schemaToTsType({ ...node, type: t })).join(' | ');
+  }
+  if (node.type === 'array') {
+    const inner = node.items ? schemaToTsType(node.items) : 'unknown';
+    return `Array<${inner}>`;
+  }
+  if (node.type === 'object') {
+    if (!node.properties || !Object.keys(node.properties).length) {
+      return 'Record<string, unknown>';
+    }
+    const reqSet = new Set(node.required || []);
+    const fields = Object.entries(node.properties).map(([key, prop]) => {
+      const opt = reqSet.has(key) ? '' : '?';
+      const propKey = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
+      return `  ${propKey}${opt}: ${schemaToTsType(prop)};`;
+    });
+    return `{\n${fields.join('\n')}\n}`;
+  }
+  if (node.type === 'integer' || node.type === 'number') return 'number';
+  if (node.type === 'boolean') return 'boolean';
+  if (node.type === 'string') return 'string';
+  if (node.type === 'null') return 'null';
+  return 'unknown';
+}
+
+function buildClientTypesTs() {
+  const doc = buildOpenApiObject({ versioned: true });
+  const lines = [
+    '// Generated from docs/api/openapi.yaml via scripts/contracts.cjs — do not edit by hand.',
+    '',
+    'export interface ApiResult<T = unknown> {',
+    '  data: T | null;',
+    '  error: string | null;',
+    '  source?: string | null;',
+    '  status?: number;',
+    '  code?: string;',
+    '  retryAfter?: number;',
+    '  aborted?: boolean;',
+    '  coverage?: string;',
+    '}',
+    '',
+  ];
+  for (const [name, schema] of Object.entries(doc.components.schemas || {})) {
+    const ts = schemaToTsType(schema);
+    if (ts.startsWith('{')) {
+      lines.push(`export interface ${name} ${ts}`, '');
+    } else {
+      lines.push(`export type ${name} = ${ts};`, '');
+    }
+  }
+  return lines.join('\n');
+}
+
 function runCheck() {
   if (!fs.existsSync(SPEC_PATH)) {
     throw new Error(`Missing ${path.relative(process.cwd(), SPEC_PATH)}. Run npm run contract:build.`);
@@ -310,6 +374,13 @@ function runCheck() {
   const norm = s => s.replace(/\r\n/g, '\n');
   if (norm(committed) !== norm(expected)) {
     throw new Error('docs/api/openapi.yaml is out of date with server/routes/registry.js. Run npm run contract:build.');
+  }
+  if (fs.existsSync(CLIENT_TYPES_PATH)) {
+    const committedTypes = fs.readFileSync(CLIENT_TYPES_PATH, 'utf8');
+    const expectedTypes = buildClientTypesTs();
+    if (norm(committedTypes) !== norm(expectedTypes)) {
+      throw new Error('src/shared/api-types.d.ts is out of date with docs/api/openapi.yaml. Run npm run contract:build.');
+    }
   }
 
   const { mounted, prefixMounts } = extractMountedRoutes();
@@ -360,7 +431,15 @@ function main() {
     const yaml = buildSpecYaml();
     fs.mkdirSync(path.dirname(SPEC_PATH), { recursive: true });
     fs.writeFileSync(SPEC_PATH, yaml, 'utf8');
-    console.log(`Generated ${path.relative(process.cwd(), SPEC_PATH)}`);
+    fs.mkdirSync(path.dirname(CLIENT_TYPES_PATH), { recursive: true });
+    fs.writeFileSync(CLIENT_TYPES_PATH, buildClientTypesTs(), 'utf8');
+    console.log(`Generated ${path.relative(process.cwd(), SPEC_PATH)} and ${path.relative(process.cwd(), CLIENT_TYPES_PATH)}`);
+    return;
+  }
+  if (mode === 'types') {
+    fs.mkdirSync(path.dirname(CLIENT_TYPES_PATH), { recursive: true });
+    fs.writeFileSync(CLIENT_TYPES_PATH, buildClientTypesTs(), 'utf8');
+    console.log(`Generated ${path.relative(process.cwd(), CLIENT_TYPES_PATH)}`);
     return;
   }
   if (mode === 'check') {
@@ -372,4 +451,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { buildOpenApiObject, buildSpecYaml, runCheck };
+module.exports = { buildOpenApiObject, buildSpecYaml, buildClientTypesTs, runCheck };

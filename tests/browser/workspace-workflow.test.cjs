@@ -24,7 +24,8 @@ const rowList = Array.from({ length: 50 }, (_, index) => ({
 
 test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard and real exports', { timeout: 60000 }, async t => {
   const app = express();
-  app.get('/api/client-intake', (req, res) => req.get('Authorization') === 'Intake ' + 'x'.repeat(43)
+  const mockApi = express.Router();
+  mockApi.get('/client-intake', (req, res) => req.get('Authorization') === 'Intake ' + 'x'.repeat(43)
     ? res.json({ client, period: '2026-03', kinds: ['pr'], receipts: [{ kind: 'pr', status: 'staged', import_id: 'fixture-receipt' }] })
     : res.sendStatus(404));
   const requests = [];
@@ -41,22 +42,22 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
   const duplicateInvoice = { ...invoice, reconciliation_id: duplicateId, invoice_number: 'DUPLICATE-1',
     mismatch_type: 'DUPLICATE_CLAIM', case_evidence_archived: true, invoice_id: 'extra-register-row' };
   const downloads = await fs.mkdtemp(path.join(os.tmpdir(), 'df-browser-downloads-'));
-  app.get('/api/session', (req, res) => req.get('Authorization') === 'Bearer browser-test-token'
+  mockApi.get('/session', (req, res) => req.get('Authorization') === 'Bearer browser-test-token'
     ? res.json({ tenant: 'browser-test', imports_enabled: true, clients: [client, empty] }) : res.status(401).json({ error: 'Access denied.' }));
-  app.get('/api/health', (_, res) => res.json({ status: 'ok' }));
-  app.get('/api/clients', (_, res) => clientsUnavailable
+  mockApi.get('/health', (_, res) => res.json({ status: 'ok' }));
+  mockApi.get('/clients', (_, res) => clientsUnavailable
     ? res.status(503).json({ error: 'Fixture clients unavailable.' })
     : res.json([client, empty].map(client_gstin => ({ client_gstin }))));
-  app.get('/api/vendor-summary', async (_, res) => {
+  mockApi.get('/vendor-summary', async (_, res) => {
     if (vendorsDelayed) await delay(1200);
     res.json(vendors);
   });
-  app.get('/api/benchmark', (_, res) => res.json([]));
-  app.get('/api/data-quality', (req, res) => req.query.client_gstin === empty
+  mockApi.get('/benchmark', (_, res) => res.json([]));
+  mockApi.get('/data-quality', (req, res) => req.query.client_gstin === empty
     ? res.status(503).json({ error: 'Fixture quality unavailable' }) : res.json([qualityInvoice]));
-  app.get('/api/analytics/risk-by-client', (_, res) => res.json([]));
-  app.get('/api/analytics/trend', (req, res) => res.json(req.query.client_gstin === empty ? [] : [{ filing_period: '2025-01' }]));
-  app.get('/api/reconciliation', (req, res) => {
+  mockApi.get('/analytics/risk-by-client', (_, res) => res.json([]));
+  mockApi.get('/analytics/trend', (req, res) => res.json(req.query.client_gstin === empty ? [] : [{ filing_period: '2025-01' }]));
+  mockApi.get('/reconciliation', (req, res) => {
     if (reconciliationOutage) return res.status(503).json({ error: 'Fixture reconciliation outage' });
     const { search, client_gstin, exclude_clean } = req.query;
     if (req.query.source === 'local') return res.json({ ...pageAt([invoice]), total: 1, source: 'imported_locally' });
@@ -73,7 +74,7 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
     if (exclude_clean) return res.json({ ...pageAt([invoice], offset, limit), total: 1 });
     res.json(pageAt(rowList.slice(offset, offset + limit), offset, limit));
   });
-  app.get('/api/exports', (req, res) => {
+  mockApi.get('/exports', (req, res) => {
     if (req.query.source === 'local' && req.query.type === 'summary') {
       return res.json({ snapshot_at: '2026-11-28T08:00:00.000Z', total: 1, source: 'imported_locally',
         data: { clients: [{ client_gstin: client, total_invoices: 1, total_itc_at_risk: 100 }], trend: [], distribution: [] } });
@@ -81,11 +82,11 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
     const rows = req.query.type === 'detailed' ? [invoice] : rowList;
     res.json({ snapshot_at: '2026-11-28T08:00:00.000Z', total: rows.length, source: 'bigquery', data: { rows } });
   });
-  app.get('/api/reconciliation/review', (_, res) => res.json({ status: 'open', note: '', updated_at: null }));
-  app.get('/api/reconciliation/detail', (req, res) => res.json(
+  mockApi.get('/reconciliation/review', (_, res) => res.json({ status: 'open', note: '', updated_at: null }));
+  mockApi.get('/reconciliation/detail', (req, res) => res.json(
     req.query.reconciliation_id === qualityId ? qualityInvoice :
       req.query.reconciliation_id === duplicateId ? duplicateInvoice : invoice));
-  app.get('/api/close-periods', (_, res) => res.json({ can_manage: true, next_offset: null, clients: [client], data: [{
+  mockApi.get('/close-periods', (_, res) => res.json({ can_manage: true, next_offset: null, clients: [client], data: [{
     id: 'period-a', client_gstin: client, filing_period: '2026-03', owner_user_id: 'associate',
     reviewer_user_id: 'partner', due_date: '2026-04-15', revision: 1,
     inputs: { coverage: 'missing', summary: null, blocker: 'Missing GSTR-2B statement' },
@@ -94,21 +95,21 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
       owner_user_id: 'associate', itc_at_risk: null,
     }],
   }] }));
-  app.get('/api/close-members/:client', (_, res) => res.json([
+  mockApi.get('/close-members/:client', (_, res) => res.json([
     { user_id: 'associate', role: 'associate' }, { user_id: 'partner', role: 'ca' },
   ]));
   const signedPack = { version: 1, signer: 'partner', signed_at: '2026-04-01T00:00:00Z', digest: 'signed-fixture' };
-  app.get('/api/close-periods/:id/pack', (_, res) => res.json({ preview: null, can_sign: false, versions: [signedPack] }));
-  app.get('/api/close-periods/:id/pack/1', (_, res) => res.json({ ...signedPack, payload: { row_count: 1, rows: [invoice] } }));
-  app.get('/api/close-periods/:id/intake-requests', (_, res) => res.json({ data: [], can_manage: true }));
+  mockApi.get('/close-periods/:id/pack', (_, res) => res.json({ preview: null, can_sign: false, versions: [signedPack] }));
+  mockApi.get('/close-periods/:id/pack/1', (_, res) => res.json({ ...signedPack, payload: { row_count: 1, rows: [invoice] } }));
+  mockApi.get('/close-periods/:id/intake-requests', (_, res) => res.json({ data: [], can_manage: true }));
   const quarantinedId = '11111111-1111-4111-8111-111111111111';
-  app.get('/api/import-exceptions', (_, res) => res.json({ next_offset: null, data: [{
+  mockApi.get('/import-exceptions', (_, res) => res.json({ next_offset: null, data: [{
     import_id: quarantinedId, client_gstin: client, filing_period: '2026-03', kind: 'gstr2b',
     status: 'quarantined', first_issue: 'Declared statement totals differ from the parsed rows.',
   }] }));
-  app.get('/api/imports/:id', (req, res) => res.json({ import_id: req.params.id, client_gstin: client,
+  mockApi.get('/imports/:id', (req, res) => res.json({ import_id: req.params.id, client_gstin: client,
     filing_period: '2026-03', kind: 'gstr2b', status: 'quarantined' }));
-  app.get('/api/cases', (req, res) => {
+  mockApi.get('/cases', (req, res) => {
     if (req.query.reconciliation_id === duplicateId) return res.json({
       id: 'duplicate-fixture', reconciliation_id: duplicateId, owner_user_id: 'associate',
       can_sign_off: true, status: 'awaiting_ca_signoff', evidence_version: 2, signoffs: [],
@@ -126,7 +127,7 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
     });
     return caseRecord ? res.json(caseRecord) : res.status(404).json({ code: 'CASE_NOT_FOUND' });
   });
-  app.post('/api/cases', (_, res) => {
+  mockApi.post('/cases', (_, res) => {
     caseRecord = {
       id: 'fixture-case', owner_user_id: 'fixture-ca', status: 'open', can_sign_off: true, evidence_version: 1,
       evidence: [{ version: 1, record: { ...invoice, invoice_id: 'purchase-fixture' } }], signoffs: [],
@@ -136,7 +137,7 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
     };
     res.status(201).json(caseRecord);
   });
-  app.post('/api/cases/:id/evidence', express.json(), (req, res) => {
+  mockApi.post('/cases/:id/evidence', express.json(), (req, res) => {
     assert.equal(req.body.expected_version, 1);
     caseRecord.status = 'awaiting_ca_signoff';
     caseRecord.evidence_version = 2;
@@ -144,7 +145,7 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
       invoice_id: 'purchase-fixture', gstr2b_id: 'statement-fixture' } });
     res.json(caseRecord);
   });
-  app.post('/api/cases/:id/investigate', (_req, res) => {
+  mockApi.post('/cases/:id/investigate', (_req, res) => {
     caseRecord.investigation = {
       evidence_version: 1, action: 'request_statement', source: 'rules',
       document_request: { filing_period: '2026-03' },
@@ -152,13 +153,14 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
     };
     res.json(caseRecord);
   });
-  app.post('/api/cases/:id/sign-off', express.json(), (req, res) => {
+  mockApi.post('/cases/:id/sign-off', express.json(), (req, res) => {
     assert.equal(req.body.expected_version, 2);
     caseRecord.status = 'closed';
     caseRecord.signoffs.push({ evidence_version: 2, actor_user_id: 'fixture-ca', signed_at: '2026-12-04T08:00:00Z' });
     res.json(caseRecord);
   });
-  app.get('/api/communication/draft', (_, res) => res.json({ draft: 'दस्तावेज़ जाँचें', source: 'template' }));
+  mockApi.get('/communication/draft', (_, res) => res.json({ draft: 'दस्तावेज़ जाँचें', source: 'template' }));
+  app.use(['/api/v1', '/api'], mockApi);
   app.use(express.static('dist'));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -346,7 +348,7 @@ test('G01–G04 H08 browser scoping, pagination, hash history, dialog, clipboard
   assert.equal(clientLabel.replace(/:$/, ''), 'Client');
   const localTrend = page.waitForResponse(response => {
     const url = new URL(response.url());
-    return url.pathname === '/api/analytics/trend' && url.searchParams.get('source') === 'local' && response.ok();
+    return url.pathname === '/api/v1/analytics/trend' && url.searchParams.get('source') === 'local' && response.ok();
   });
   await page.select('#dashboard-client', client);
   await page.select('.ws-dashboard-toolbar label select', 'local');
@@ -632,9 +634,9 @@ test('F-048 demo mode skips unavailable endpoints with calm states and zero cons
   assert.deepEqual(badResponses, [], `Unexpected HTTP >= 400 responses: ${badResponses.join(', ')}`);
   assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join('; ')}`);
   assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join('; ')}`);
-  assert.equal(requestedPaths.some(p => p.includes('/api/close-periods')), false);
-  assert.equal(requestedPaths.some(p => p.includes('/api/import-exceptions')), false);
-  assert.equal(requestedPaths.some(p => p.includes('/api/reconciliation/review')), false);
+  assert.equal(requestedPaths.some(p => p.includes('/api/v1/close-periods')), false);
+  assert.equal(requestedPaths.some(p => p.includes('/api/v1/import-exceptions')), false);
+  assert.equal(requestedPaths.some(p => p.includes('/api/v1/reconciliation/review')), false);
   console.log('Demo browser F-048 passed across all routes with zero console errors.');
 });
 
@@ -790,7 +792,7 @@ test('Phase B open mode without BigQuery seeds real data on every screen with ze
   await page.evaluate(() => { location.hash = '#/dashboard'; });
   await visible('All Clients (22)');
   const reset = page.waitForResponse(response =>
-    new URL(response.url()).pathname === '/api/demo/reset' && response.request().method() === 'POST');
+    new URL(response.url()).pathname === '/api/v1/demo/reset' && response.request().method() === 'POST');
   const reloaded = page.waitForNavigation({ waitUntil: 'domcontentloaded' });
   await page.locator('[aria-label="Open demo banner"] button').click();
   assert.equal((await reset).status(), 200);
