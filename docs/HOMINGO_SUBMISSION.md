@@ -6,11 +6,11 @@
 
 - [FinAgent for Homingo pitch deck](https://chatgpt.com/space/page_4ea7431465748191adfa4e296ec299be)
 - Screen recording in `artifacts/DecisionForge-Homingo-Walkthrough.mp4` in the local workspace. The captioned recording shows synthetic records, the scripted planner, simulated supplier outreach, a backend process restart, the case history, and the signed close pack.
-- [Reproduction commands and test evidence](AGENT_EVALUATION.md)
+- [Reproduction commands and test evidence](evaluation.md)
 
 ## Verification status and limitations
 
-- **Interactive demo & open mode (`AUTH_MODE=open`):** `AUTH_MODE=open` is strictly for **synthetic data only** (enforces a fixed `judge` session on `public-demo`, forces the simulated mailbox, denies `/api/cache-stats`, caps uploads at 1 MiB, and keeps `POST /api/demo/reset` rate-limited). Production deployments keep `AUTH_MODE=token` as default, with Firebase/SSO planned to replace `server/access.js`.
+- **Interactive demo & open mode (`AUTH_MODE=open`):** `AUTH_MODE=open` is strictly for **synthetic data only** (enforces a fixed `judge` session on `public-demo`, forces the simulated mailbox, denies `/api/cache-stats`, caps uploads at 1 MiB, and keeps `POST /api/demo/reset` rate-limited). Production deployments keep `AUTH_MODE=token` as default, with Firebase/SSO planned to replace `server/middleware/access.js`.
 - **Planner & mailbox:** The case investigation agent runs a bounded max-5-step loop (8-second per-step timeout, 30-second shared deadline) using allow-listed read-only tools (`inspect_statement`, `compare_invoice`, `inspect_outreach`, `get_case_summary`, `get_vendor_history`, `get_prior_period_status`) and `propose_next_action`. It can only read and propose; humans approve every consequential action, and no MCP servers are used. In the bundled interactive demo (`npm run demo:agent` / `npm run test:demo`), the planner and mailbox are **scripted/simulated** (multi-step trace labeled `Scripted` in Invoice Detail, persisted in `case_events` and close packs). Outside the sandbox fixture, live open-mode `MISSING_IN_2B` investigation completed all 5 steps from live `gemini`.
 - **Gmail live status:** Unverified (`gmail_sender_identity: "unconfigured"`). Email dispatch, threading, and reply polling have been tested only with simulated/fixture transports.
 - **Writable server requirement:** The agent case workflow, local SQLite imports, close board, and close packs require a writable Node + Python server and are disabled on serverless Vercel (where Vercel serves the landing page and read-only BigQuery reconciliation screens).
