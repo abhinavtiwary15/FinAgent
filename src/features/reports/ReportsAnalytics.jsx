@@ -6,12 +6,11 @@ import {
 } from 'recharts';
 import { useScopedData } from '../../shared/useScopedData';
 import { downloadFile, requireSnapshot } from './exports.mjs';
-import { renderReport } from './reports.mjs';
 import { api, safeStr, safeFloat, safeInt } from '../../shared/api';
 import { useAppData } from '../../shared/AppDataContext';
 import { SkeletonCard } from '../../shared/Skeleton';
 import { filingMonth, formatCount, formatINR, isFilingMonth, WorkspaceHeader } from '../../shared/FinancialView';
-import { Download } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Download, Hourglass } from 'lucide-react';
 
 // ─── Colour tokens (match design system) ───────────────────────────────────
 const C = {
@@ -123,6 +122,7 @@ function LocalReports({ context, sourceControl }) {
     setFeedback({ busy: true });
     try {
       const snapshot = requireSnapshot(await api.getExportSnapshot({ type, source: 'local', client_gstin: client }, signal));
+      const { renderReport } = await import('./reports.mjs');
       const pdf = await renderReport({ type, client, profile: context.profile, data: snapshot.data, snapshot }, signal);
       if (!signal.aborted) {
         downloadFile(pdf, `FinAgent_local_${type}.pdf`);
@@ -278,6 +278,7 @@ function CloudReports({ sourceControl }) {
     store('generating');
     try {
       const snapshot = requireSnapshot(await api.getExportSnapshot({ type: reportType, client_gstin: selectedClient }, signal));
+      const { renderReport } = await import('./reports.mjs');
       const pdf = await renderReport({ type: reportType, client: selectedClient, profile: contextData.profile,
         data: snapshot.data, snapshot }, signal);
       if (signal.aborted) return;
@@ -349,19 +350,19 @@ function CloudReports({ sourceControl }) {
               {/* Status feedback */}
               {reportStatus === 'success' && (
                 <div className="flex items-center gap-2 bg-paper border border-brass border-opacity-60 px-3 py-2 text-xs text-brass font-sans">
-                  <span className="material-symbols-outlined text-sm">check_circle</span>
+                  <CheckCircle2 size={14} aria-hidden="true" />
                   PDF generated and downloaded successfully.
                 </div>
               )}
               {reportStatus === 'error' && (
                 <div className="df-notice flex items-center gap-2 px-3 py-2 text-xs font-sans" data-tone="error">
-                  <span className="material-symbols-outlined text-sm">error</span>
+                  <AlertCircle size={14} aria-hidden="true" />
                   Report generation failed: {reportError || 'Unknown error'}
                 </div>
               )}
               {reportStatus === 'generating' && (
                 <div className="flex items-center gap-2 bg-paper border border-ink border-opacity-20 px-3 py-2 text-xs text-ink-45 font-sans animate-pulse">
-                  <span className="material-symbols-outlined text-sm">hourglass_top</span>
+                  <Hourglass size={14} aria-hidden="true" />
                   Building PDF…
                 </div>
               )}
@@ -399,7 +400,7 @@ function CloudReports({ sourceControl }) {
             </div>
           ) : analyticsError ? (
             <div className="h-[260px] flex flex-col items-center justify-center p-4 border border-vermillion border-opacity-30 text-center font-sans">
-              <span className="material-symbols-outlined text-vermillion text-2xl mb-1">warning</span>
+              <AlertTriangle size={24} className="text-vermillion mb-1" aria-hidden="true" />
               <p className="text-xs font-semibold text-vermillion mb-1">Failed to load analytics</p>
               <p className="text-[11px] font-mono text-ink-70 mb-3 max-w-xs">{analyticsError}</p>
               <button type="button" onClick={() => fetchAnalytics()} className="bg-brass text-ink px-3 py-1.5 text-xs font-semibold hover:bg-brass-hover">
