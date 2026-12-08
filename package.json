@@ -25,7 +25,9 @@
     "seed:demo": "node scripts/seed-demo.cjs",
     "demo:agent": "node scripts/agent-demo.cjs",
     "test:demo": "node --test tests/browser/agent-demo.cjs",
-    "screenshots": "node scripts/screenshot_pages.js"
+    "screenshots": "node scripts/screenshot_pages.js",
+    "contract:build": "node scripts/contracts.cjs build",
+    "contract:check": "node scripts/contracts.cjs check"
   },
   "keywords": [],
   "author": "",

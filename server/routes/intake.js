@@ -1,4 +1,4 @@
-function registerIntakeRoutes(routes, { publicIntake, handler, clientIntake, now }) {
+function createIntakeHandlers({ publicIntake, handler, clientIntake, now }) {
   const send = (res, result) => res.status(result.status).json(result.body);
 
   publicIntake.use((req, res, next) => {
@@ -9,24 +9,38 @@ function registerIntakeRoutes(routes, { publicIntake, handler, clientIntake, now
     return next();
   });
 
-  publicIntake.get('/', (req, res) => {
-    try {
-      const request = clientIntake.authorize(req, res);
-      if (!request) return;
-      const { client, period, kinds, expires_at } = request;
-      return res.json({ client, period, kinds, expires_at, receipts: clientIntake.intakeReceipts(request) });
-    } catch {
-      return res.status(503).json({ error: 'Client upload links are unavailable in this deployment.' });
-    }
-  });
-  publicIntake.post('/:kind', clientIntake.receivePublicUpload());
-  publicIntake.use((_req, res) => res.status(404).json({ error: 'This upload link is invalid, expired, or revoked.' }));
-
-  routes.get('/close-periods/:id/intake-requests', handler((req, res) => send(res, clientIntake.listRequests(req, req.params.id))));
-  routes.post('/close-periods/:id/intake-requests', handler((req, res) =>
-    send(res, clientIntake.createRequest(req, req.params.id, req.body?.kinds))));
-  routes.post('/close-periods/:id/intake-requests/:requestId/revoke', handler((req, res) =>
-    send(res, clientIntake.revokeRequest(req, req.params.id, req.params.requestId))));
+  return {
+    getPublicIntake: (req, res) => {
+      try {
+        const request = clientIntake.authorize(req, res);
+        if (!request) return;
+        const { client, period, kinds, expires_at } = request;
+        return res.json({ client, period, kinds, expires_at, receipts: clientIntake.intakeReceipts(request) });
+      } catch {
+        return res.status(503).json({ error: 'Client upload links are unavailable in this deployment.' });
+      }
+    },
+    uploadPublicIntake: clientIntake.receivePublicUpload(),
+    listIntakeRequests: handler((req, res) => send(res, clientIntake.listRequests(req, req.params.id))),
+    createIntakeRequest: handler((req, res) =>
+      send(res, clientIntake.createRequest(req, req.params.id, req.body?.kinds))),
+    revokeIntakeRequest: handler((req, res) =>
+      send(res, clientIntake.revokeRequest(req, req.params.id, req.params.requestId))),
+    finishPublicIntake: () => {
+      publicIntake.use((_req, res) => res.status(404).json({ error: 'This upload link is invalid, expired, or revoked.' }));
+    },
+  };
 }
 
-module.exports = { registerIntakeRoutes };
+function registerIntakeRoutes(routes, deps) {
+  const handlers = createIntakeHandlers(deps);
+  deps.publicIntake.get('/', handlers.getPublicIntake);
+  deps.publicIntake.post('/:kind', handlers.uploadPublicIntake);
+  handlers.finishPublicIntake();
+
+  routes.get('/close-periods/:id/intake-requests', handlers.listIntakeRequests);
+  routes.post('/close-periods/:id/intake-requests', handlers.createIntakeRequest);
+  routes.post('/close-periods/:id/intake-requests/:requestId/revoke', handlers.revokeIntakeRequest);
+}
+
+module.exports = { createIntakeHandlers, registerIntakeRoutes };

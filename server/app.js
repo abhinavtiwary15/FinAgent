@@ -15,15 +15,16 @@ const { createImportService } = require('./services/import-service');
 const { createReconciliationService } = require('./services/reconciliation-service');
 const { createCaseService } = require('./services/case-service');
 const { seedDemoWorkspace } = require('./services/seed-demo');
-const { registerHealthRoutes } = require('./routes/health');
-const { registerReconciliationRoutes } = require('./routes/reconciliation');
-const { registerAnalyticsRoutes } = require('./routes/analytics');
-const { registerExportRoutes } = require('./routes/exports');
-const { registerImportRoutes } = require('./routes/imports');
-const { registerCaseRoutes } = require('./routes/cases');
-const { registerCloseRoutes } = require('./routes/close');
-const { registerIntakeRoutes } = require('./routes/intake');
-const { registerMemoryRoutes } = require('./routes/memory');
+const { createHealthHandlers } = require('./routes/health');
+const { createReconciliationHandlers } = require('./routes/reconciliation');
+const { createAnalyticsHandlers } = require('./routes/analytics');
+const { createExportHandlers } = require('./routes/exports');
+const { createImportHandlers } = require('./routes/imports');
+const { createCaseHandlers } = require('./routes/cases');
+const { createCloseHandlers } = require('./routes/close');
+const { createIntakeHandlers } = require('./routes/intake');
+const { createMemoryHandlers } = require('./routes/memory');
+const { mountRegisteredRoutes } = require('./routes/registry');
 
 function createApp(options = {}) {
   const config = loadServerConfig();
@@ -77,13 +78,14 @@ function createApp(options = {}) {
     getArchivedEvidence: (req, id) => caseService?.archivedEvidence(req, id),
   });
 
-  const reviews = registerReconciliationRoutes(routes, {
+  const reconHandlers = createReconciliationHandlers({
     reconciliation,
     imports,
     cache,
     dataDir,
     sandbox,
   });
+  const reviews = reconHandlers.reviews;
 
   caseService = createCaseService({
     findInvoice: reconciliation.findInvoice,
@@ -119,33 +121,44 @@ function createApp(options = {}) {
     reviews.close?.();
   };
 
-  registerHealthRoutes(routes, {
-    config,
-    reconciliation,
-    cache,
-    sandbox,
-    mailbox,
-    imports,
-    caseOutreach: caseService,
-    reviews,
-    seedDemo: app.locals.seedDemo,
-  });
-  registerAnalyticsRoutes(routes, { reconciliation });
-  registerExportRoutes(routes, { reconciliation, imports });
-  registerImportRoutes(routes, imports);
-  registerCaseRoutes(routes, caseService);
-  registerCloseRoutes(routes, {
-    handler: caseService.handler,
-    firmClose: caseService.firmClose,
-    closePack: caseService.closePack,
-  });
-  registerIntakeRoutes(routes, {
+  const intakeHandlers = createIntakeHandlers({
     publicIntake,
     handler: caseService.handler,
     clientIntake: caseService.clientIntake,
     now: options.caseNow || Date.now,
   });
-  registerMemoryRoutes(routes, { handler: caseService.handler, cases: caseService });
+
+  app.locals.registeredRoutes = mountRegisteredRoutes({
+    routes,
+    publicIntake,
+    includeSandbox: Boolean(sandbox),
+    controllers: {
+      health: createHealthHandlers({
+        config,
+        reconciliation,
+        cache,
+        sandbox,
+        mailbox,
+        imports,
+        caseOutreach: caseService,
+        reviews,
+        seedDemo: app.locals.seedDemo,
+      }),
+      reconciliation: reconHandlers,
+      analytics: createAnalyticsHandlers({ reconciliation }),
+      exports: createExportHandlers({ reconciliation, imports }),
+      imports: createImportHandlers(imports),
+      cases: createCaseHandlers(caseService),
+      close: createCloseHandlers({
+        handler: caseService.handler,
+        firmClose: caseService.firmClose,
+        closePack: caseService.closePack,
+      }),
+      intake: intakeHandlers,
+      memory: createMemoryHandlers({ handler: caseService.handler, cases: caseService }),
+    },
+  });
+  intakeHandlers.finishPublicIntake();
 
   routes.use(errorHandler);
   app.use('/api/client-intake', publicIntake);
