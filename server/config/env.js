@@ -69,16 +69,32 @@ function getReviewRedisConfig(env = process.env) {
   return { url, token: rawToken || null, configured: Boolean(url && rawToken) };
 }
 
+function getRevokedTokens(env = process.env) {
+  const raw = env.REVOKED_TOKENS_SHA256;
+  if (raw === undefined || String(raw).trim() === '') return [];
+  const trimmed = String(raw).trim();
+  const list = trimmed.startsWith('[')
+    ? JSON.parse(trimmed)
+    : trimmed.split(',').map(item => item.trim()).filter(Boolean);
+  if (!Array.isArray(list) || list.some(item => typeof item !== 'string' || !/^[a-f0-9]{64}$/.test(item))) {
+    throw new Error('REVOKED_TOKENS_SHA256 must contain 64-character lowercase hex SHA-256 digests.');
+  }
+  return [...new Set(list)];
+}
+
 function getAuthConfig(env = process.env) {
+  const rawMode = String(env.AUTH_MODE || 'token').trim().toLowerCase();
   const openMode = isOpenAuthMode(env.AUTH_MODE);
+  const mode = openMode ? 'open' : (rawMode === 'firebase' ? 'firebase' : 'token');
   const accessUsersJson = env.ACCESS_USERS_JSON;
   if (openMode && String(accessUsersJson || '').trim()) {
     throw new Error('Cannot start with both AUTH_MODE=open and ACCESS_USERS_JSON configured.');
   }
   return {
-    mode: openMode ? 'open' : 'token',
+    mode,
     openMode,
     accessUsersJson,
+    revokedTokens: getRevokedTokens(env),
   };
 }
 
